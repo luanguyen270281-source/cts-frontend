@@ -86,8 +86,19 @@ function matchHdntNumbers(inv, hdntList, sellers = {}) {
   return out;
 }
 
+// 2 cột ngày của Sale: người không phải admin chỉ được điền đúng ngày hôm nay (không lùi ngày).
+const SALE_TODAY_ONLY_DATES = ['sale_sent_date', 'sale_contract_sent_date'];
+// Ngày hôm nay dạng yyyy-mm-dd theo giờ máy (không dùng toISOString — đó là giờ UTC, trước 7h sáng
+// ở VN sẽ ra ngày hôm qua).
+function todayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin = false, isHR = false, customers = {}, sellers = {}, saleProfiles = [] }) => {
   const canEdit = (field) => isAdmin || WORKFLOW_EDITABLE_BY[isHR ? 'hr' : 'sale'].includes(field);
+  // Admin chọn ngày nào cũng được (để sửa khi nhầm); còn lại chỉ được chọn ngày hôm nay.
+  const todayOnlyFor = (field) => !isAdmin && SALE_TODAY_ONLY_DATES.includes(field);
   const [search, setSearch] = useState('');
   const [sellerFilter, setSellerFilter] = useState('');
   const [saleFilter, setSaleFilter] = useState('');
@@ -858,7 +869,7 @@ export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin
                   </td>
                   <td className="px-3 py-3">
                     <WorkflowCell saving={cellStatus[cellKey(inv.id, 'sale_sent_date')] === 'saving'} saved={cellStatus[cellKey(inv.id, 'sale_sent_date')] === 'saved'}>
-                      <WorkflowDatePicker value={inv.sale_sent_date} readOnly={!canEdit('sale_sent_date')} disabled={cellStatus[cellKey(inv.id, 'sale_sent_date')] === 'saving' || !canEdit('sale_sent_date')}
+                      <WorkflowDatePicker value={inv.sale_sent_date} todayOnly={todayOnlyFor('sale_sent_date')} readOnly={!canEdit('sale_sent_date')} disabled={cellStatus[cellKey(inv.id, 'sale_sent_date')] === 'saving' || !canEdit('sale_sent_date')}
                         onChange={v => saveWorkflowDate(inv.id, 'sale_sent_date', v, inv.sale_sent_date)}
                         onClear={() => saveWorkflowDate(inv.id, 'sale_sent_date', '', inv.sale_sent_date)} />
                     </WorkflowCell>
@@ -872,7 +883,7 @@ export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin
                   </td>
                   <td className="px-3 py-3">
                     <WorkflowCell saving={cellStatus[cellKey(inv.id, 'sale_contract_sent_date')] === 'saving'} saved={cellStatus[cellKey(inv.id, 'sale_contract_sent_date')] === 'saved'}>
-                      <WorkflowDatePicker value={inv.sale_contract_sent_date} readOnly={!canEdit('sale_contract_sent_date')} disabled={cellStatus[cellKey(inv.id, 'sale_contract_sent_date')] === 'saving' || !canEdit('sale_contract_sent_date')}
+                      <WorkflowDatePicker value={inv.sale_contract_sent_date} todayOnly={todayOnlyFor('sale_contract_sent_date')} readOnly={!canEdit('sale_contract_sent_date')} disabled={cellStatus[cellKey(inv.id, 'sale_contract_sent_date')] === 'saving' || !canEdit('sale_contract_sent_date')}
                         onChange={v => saveWorkflowDate(inv.id, 'sale_contract_sent_date', v, inv.sale_contract_sent_date)}
                         onClear={() => saveWorkflowDate(inv.id, 'sale_contract_sent_date', '', inv.sale_contract_sent_date)} />
                     </WorkflowCell>
@@ -968,7 +979,8 @@ function formatVNDate(value) {
 // 1 ô ngày trong 9 cột theo dõi hồ sơ: input[type=date] thật bị ẩn hẳn (sr-only) để trình duyệt
 // không tự vẽ "mm/dd/yyyy" hay highlight ô đang chọn — thay vào đó hiện 1 nút giả (rỗng khi chưa
 // có ngày, "dd/mm/yyyy" khi đã chọn). Bấm nút giả -> showPicker() trên input ẩn để mở lịch chọn.
-function WorkflowDatePicker({ value, disabled, readOnly = false, onChange, onClear }) {
+// todayOnly: lịch chỉ cho bấm ngày hôm nay (min = max = hôm nay), các ngày khác bị mờ.
+function WorkflowDatePicker({ value, disabled, readOnly = false, todayOnly = false, onChange, onClear }) {
   const inputRef = useRef(null);
   const openPicker = () => {
     if (disabled) return;
@@ -987,6 +999,7 @@ function WorkflowDatePicker({ value, disabled, readOnly = false, onChange, onCle
           {value ? formatVNDate(value) : <span className="text-gray-300">—</span>}
         </button>
         <input ref={inputRef} type="date" value={value || ''} disabled={disabled}
+          {...(todayOnly ? { min: todayISO(), max: todayISO() } : {})}
           onChange={e => onChange(e.target.value)} tabIndex={-1} aria-hidden="true"
           className="absolute inset-0 w-full h-full opacity-0 pointer-events-none" />
       </div>
