@@ -6,6 +6,7 @@ import { fmtDate } from '../helpers';
 import { TwoInvoiceFeeTable } from './TwoInvoiceFeeTable';
 import { EditableClause } from './EditableClause';
 import { PartyBlockVCM } from './PartyBlockVCM';
+import { basisHdnt } from '../utils/vcmBasis';
 
 export const DEFAULT_PAYMENT_TERMS_DDH_VCM =
 `Chuyển khoản 100% giá trị dịch vụ thực tế vào tài khoản của Bên B dựa theo thông báo thanh toán được Bên B gửi cho Bên A theo hình thức tin nhắn/email/điện thoại.
@@ -23,8 +24,9 @@ const justify = { textAlign: 'justify' };
 export const DDHVCMPreview = ({ c, seller, customer, onChangePaymentTerms }) => {
   // BÊN A = Bên thuê dịch vụ (Khách hàng) | BÊN B = Bên cung cấp dịch vụ (Công ty bên bán)
   const ben_A = customer || {}, ben_B = seller || {};
-  const hdntNo = c.relatedContracts?.hdnt_vcm;
-  const hdntDate = c.relatedDates?.hdnt_vcm;
+  // Căn cứ: HĐNT mới, hoặc HĐNT cũ kèm Phụ lục hợp đồng
+  const rc = c.relatedContracts || {}, rd = c.relatedDates || {};
+  const { no: hdntNo, date: hdntDate } = basisHdnt(rc, rd);
   return (
     <div className="contract-paper">
       <div className="text-center mb-5">
@@ -39,7 +41,7 @@ export const DDHVCMPreview = ({ c, seller, customer, onChangePaymentTerms }) => 
       <PartyBlockVCM heading="BÊN CUNG CẤP DỊCH VỤ" side="BÊN B" p={ben_B} />
 
       <p className="mb-4 text-sm" style={justify}>
-        Căn cứ vào hợp đồng nguyên tắc dịch vụ số: <strong>{hdntNo || '…….'}</strong> {hdntDate ? fmtDate(hdntDate) : 'ngày ….. tháng ….. năm ……'} ký giữa Quý công ty (Bên B) và chúng tôi (Bên A). Chúng tôi xin gửi Quý công ty đơn đặt dịch vụ logistics nhập khẩu với điều khoản sau:
+        Căn cứ vào hợp đồng nguyên tắc dịch vụ số: <strong>{hdntNo || '…….'}</strong> {hdntDate ? fmtDate(hdntDate) : 'ngày ….. tháng ….. năm ……'}{rc.pl_vcm && <> và Phụ lục hợp đồng số: <strong>{rc.pl_vcm}</strong> {rd.pl_vcm ? fmtDate(rd.pl_vcm) : 'ngày ….. tháng ….. năm ……'}</>} ký giữa Quý công ty (Bên B) và chúng tôi (Bên A). Chúng tôi xin gửi Quý công ty đơn đặt dịch vụ logistics nhập khẩu với điều khoản sau:
       </p>
 
       <div className="mb-3 text-sm">

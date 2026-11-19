@@ -5,6 +5,7 @@ import { SignatureBlock } from './SignatureBlock';
 import { fmtDate } from '../helpers';
 import { TwoInvoiceFeeTable } from './TwoInvoiceFeeTable';
 import { PartyBlockVCM } from './PartyBlockVCM';
+import { basisHdnt } from '../utils/vcmBasis';
 
 const justify = { textAlign: 'justify' };
 const signedOn = (d) => (d ? `ký ${fmtDate(d)}` : 'ký ngày … tháng … năm 20…');
@@ -13,6 +14,7 @@ export const BBBGVCMPreview = ({ c, seller, customer }) => {
   // BÊN A = Bên thuê dịch vụ (Khách hàng) | BÊN B = Bên cung cấp dịch vụ (Công ty bên bán)
   const ben_A = customer || {}, ben_B = seller || {};
   const rc = c.relatedContracts || {}, rd = c.relatedDates || {};
+  const hdnt = basisHdnt(rc, rd); // HĐNT mới, hoặc HĐNT cũ kèm Phụ lục
   return (
     <div className="contract-paper">
       <div className="text-center mb-4">
@@ -23,9 +25,9 @@ export const BBBGVCMPreview = ({ c, seller, customer }) => {
       </div>
 
       <div className="text-sm mb-2">
-        <div>Theo Hợp đồng nguyên tắc số: <strong>{rc.hdnt_vcm || '………'}</strong> {signedOn(rd.hdnt_vcm)};</div>
-        {/* Phụ lục HĐNT: mục Phụ Lục Hợp Đồng chưa triển khai — tạm giữ dòng trống như file mẫu */}
-        <div>PLHĐNT số ……./PLHĐNT-………. ký ngày … tháng ….. năm 20…</div>
+        <div>Theo Hợp đồng nguyên tắc số: <strong>{hdnt.no || '………'}</strong> {signedOn(hdnt.date)};</div>
+        {/* Dòng Phụ lục chỉ in khi biên bản căn cứ vào Phụ lục HĐ (khách giữ HĐNT cũ, không làm HĐ mới) */}
+        {rc.pl_vcm && <div>PLHĐNT số: <strong>{rc.pl_vcm}</strong> {signedOn(rd.pl_vcm)};</div>}
         <div>Và Đơn đặt dịch vụ số: <strong>{rc.ddh_vcm || '………………'}</strong> {signedOn(rd.ddh_vcm)}</div>
       </div>
 

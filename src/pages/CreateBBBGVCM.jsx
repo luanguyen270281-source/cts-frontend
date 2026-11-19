@@ -12,6 +12,7 @@ import { BBBGVCMPreview } from '../previews/BBBGVCMPreview';
 import { buildContractId } from '../helpers';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue, findBranchIndexForSnapshot } from '../utils/customerOptions';
 import { api } from '../lib/api';
+import { loadBasisOptions, resolveBasis, basisValueFromRefs, parseBasisValue, pickBasisRefs, basisLabel } from '../utils/vcmBasis';
 
 export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, isAdmin = false, saleProfiles = [] }) => {
   const isEdit = !!editData;
@@ -26,7 +27,9 @@ export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, i
   const [vat1, setVat1] = useState(editData?.goods?.[0]?.vatRate ?? 0);
   const [fee2, setFee2] = useState(editData?.goods?.[1]?.donGia ?? '');
   const [vat2, setVat2] = useState(editData?.goods?.[1]?.vatRate ?? 8);
-  const [hdntVcId, setHdntVcId] = useState(editData?.relatedContracts?.hdnt_vcm || '');
+  // Căn cứ hợp đồng: HĐNT mới (HDNT_VCM) hoặc Phụ lục kèm HĐNT cũ (PL_VCM) — xem utils/vcmBasis.js
+  const [basis, setBasis] = useState(() => basisValueFromRefs(editData?.relatedContracts));
+  const [basisRefs, setBasisRefs] = useState(() => pickBasisRefs(editData?.relatedContracts, editData?.relatedDates));
   const [ddhVcId, setDdhVcId] = useState(editData?.relatedContracts?.ddh_vcm || '');
   const [declarationNo, setDeclarationNo] = useState(editData?.declarationNo || '');
   const [packageInfo, setPackageInfo] = useState(editData?.packageInfo || '');
@@ -43,56 +46,75 @@ export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, i
   const customer = selectedBranch ? { ...rawCustomer, ...selectedBranch } : rawCustomer;
   const saleCode = customer.assignedSale?.code || '';
 
-  const [allHDNTs, setAllHDNTs] = useState([]);
+  const [allBasis, setAllBasis] = useState([]);
   const [allDDHs, setAllDDHs] = useState([]);
   useEffect(() => {
-    api.searchRelatedContracts('HDNT_VCM')
-      .then(rows => setAllHDNTs(rows.map(r => ({ contractId: r.contract_id, customerId: r.customer_id, sellerId: r.seller_id, date: r.date }))))
-      .catch(e => console.error('Không tải được danh sách HĐNT liên quan:', e.message));
+    loadBasisOptions()
+      .then(setAllBasis)
+      .catch(e => console.error('Không tải được danh sách HĐNT / Phụ lục liên quan:', e.message));
     api.searchRelatedContracts('DDH_VCM')
-      .then(rows => setAllDDHs(rows.map(r => ({ id: r.id, contractId: r.contract_id, customerId: r.customer_id, sellerId: r.seller_id, date: r.date }))))
+      .then(rows => setAllDDHs(rows.map(r => ({ id: r.id, contractId: r.contract_id, customerId: r.customer_id, sellerId: r.seller_id, date: r.date || '' }))))
       .catch(e => console.error('Không tải được danh sách Đơn Đặt Dịch Vụ liên quan:', e.message));
   }, []);
 
-  const matchingHDNTs = allHDNTs.filter(c => c.customerId === customerId && c.sellerId === sellerId).sort((a, b) => b.contractId.localeCompare(a.contractId));
+  const matchingBasis = allBasis.filter(c => c.customerId === customerId && c.sellerId === sellerId);
   const matchingDDHs = allDDHs.filter(c => c.customerId === customerId && c.sellerId === sellerId).sort((a, b) => b.contractId.localeCompare(a.contractId));
 
-  // Tự gắn HĐNT + Đơn đặt dịch vụ mới nhất của cặp KH + Cty bán và lấy phí từ đơn đó. Khi SỬA: giữ
-  // nguyên liên kết + phí đã lưu, chỉ tự gắn lại nếu người dùng đổi khách hàng/bên bán (pairTouched).
-  const pairTouched = useRef(false);
+  // reqId: bỏ qua kết quả về muộn của lần chọn trước (chọn căn cứ / chọn đơn đặt dịch vụ)
+  const reqId = useRef(0);
+  const applyBasis = (value) => {
+    setBasis(value);
+    const my = ++reqId.current;
+    const { kind, contractId: cid } = parseBasisValue(value);
+    const opt = allBasis.find(o => o.kind === kind && o.contractId === cid);
+    if (!opt) { setBasisRefs({ relatedContracts: {}, relatedDates: {} }); return; }
+    resolveBasis(opt)
+      .then(r => { if (my === reqId.current) setBasisRefs(r); })
+      .catch(e => alert('Không tải được Phụ lục hợp đồng: ' + e.message));
+  };
+
   // Lấy 2 khoản phí + thuế suất từ Đơn đặt dịch vụ đã gắn (null = bỏ gắn → xóa trắng phí)
   const applyFees = (g) => {
     setFee1(g?.[0]?.donGia ?? ''); setVat1(g?.[0]?.vatRate ?? 0);
     setFee2(g?.[1]?.donGia ?? ''); setVat2(g?.[1]?.vatRate ?? 8);
   };
-  useEffect(() => {
-    if (isEdit && !pairTouched.current) return;
-    setHdntVcId(matchingHDNTs[0]?.contractId || '');
-    const d = matchingDDHs[0];
+
+  // Gắn 1 Đơn đặt dịch vụ: lấy 2 khoản phí + căn cứ hợp đồng (HĐNT mới / Phụ lục) của chính đơn đó
+  const applyDDH = (d, onError) => {
     setDdhVcId(d?.contractId || '');
     if (!d) { applyFees(null); return; }
+    const my = ++reqId.current;
     api.getContractFull(d.id)
-      .then(res => applyFees(res?.data?.goods))
-      .catch(e => console.error('Không tải được dữ liệu Đơn Đặt Dịch Vụ:', e.message));
-  }, [customerId, sellerId, allHDNTs, allDDHs]);
-
-  const selectDDH = (id) => {
-    setDdhVcId(id);
-    const d = allDDHs.find(x => x.contractId === id);
-    if (!d) { applyFees(null); return; }
-    api.getContractFull(d.id)
-      .then(res => applyFees(res?.data?.goods))
-      .catch(e => alert('Không tải được dữ liệu Đơn Đặt Dịch Vụ: ' + e.message));
+      .then(res => {
+        if (my !== reqId.current) return;
+        const data = res?.data || {};
+        applyFees(data.goods);
+        const refs = pickBasisRefs(data.relatedContracts, data.relatedDates);
+        if (Object.keys(refs.relatedContracts).length) { setBasis(basisValueFromRefs(refs.relatedContracts)); setBasisRefs(refs); }
+      })
+      .catch(onError);
   };
+
+  // Tự gắn Đơn đặt dịch vụ mới nhất của cặp KH + Cty bán (kèm phí + căn cứ của đơn đó); chưa có đơn thì
+  // tự chọn căn cứ mới nhất. Khi SỬA: giữ nguyên liên kết + phí đã lưu, chỉ tự gắn lại nếu người dùng
+  // đổi khách hàng/bên bán (pairTouched).
+  const pairTouched = useRef(false);
+  useEffect(() => {
+    if (isEdit && !pairTouched.current) return;
+    const d = matchingDDHs[0];
+    if (d) { applyDDH(d, e => console.error('Không tải được dữ liệu Đơn Đặt Dịch Vụ:', e.message)); return; }
+    setDdhVcId(''); applyFees(null);
+    const first = matchingBasis.find(o => o.kind === 'HDNT_VCM') || matchingBasis[0];
+    applyBasis(first ? `${first.kind}::${first.contractId}` : '');
+  }, [customerId, sellerId, allBasis, allDDHs]);
+
+  const selectDDH = (id) => applyDDH(allDDHs.find(x => x.contractId === id), e => alert('Không tải được dữ liệu Đơn Đặt Dịch Vụ: ' + e.message));
 
   const f1 = Number(fee1) || 0, f2 = Number(fee2) || 0;
   const goods = buildTwoInvoiceGoods(f1, vat1, f2, vat2);
-  // Ngày ký HĐNT / Đơn đặt dịch vụ đã gắn — in ở dòng "… số … ký ngày …" đầu biên bản
-  const dateOf = (list, key, id) => {
-    if (!id) return '';
-    return list.find(x => x.contractId === id)?.date
-      ?? (id === editData?.relatedContracts?.[key] ? editData?.relatedDates?.[key] : '') ?? '';
-  };
+  // Ngày lập Đơn đặt dịch vụ đã gắn — in ở dòng "Và Đơn đặt dịch vụ số … ký ngày …"
+  const ddhDate = !ddhVcId ? '' : (allDDHs.find(x => x.contractId === ddhVcId)?.date
+    ?? (ddhVcId === editData?.relatedContracts?.ddh_vcm ? editData?.relatedDates?.ddh_vcm : '') ?? '');
 
   const autoContractId = buildContractId({ type: 'BBBG_VCM', date, saleCode, stt, sellerName: seller.companyName, customerName: customer.companyName });
   const contractId = idOverride !== null ? idOverride : autoContractId;
@@ -102,8 +124,8 @@ export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, i
     customerName: customer.companyName, date, status: editData?.status || 'Hoàn thành', goods,
     customerSnapshot: customer, sellerSnapshot: seller,
     declarationNo, packageInfo, otherInfo,
-    relatedContracts: { hdnt_vcm: hdntVcId, ddh_vcm: ddhVcId },
-    relatedDates: { hdnt_vcm: dateOf(allHDNTs, 'hdnt_vcm', hdntVcId), ddh_vcm: dateOf(allDDHs, 'ddh_vcm', ddhVcId) },
+    relatedContracts: { ...basisRefs.relatedContracts, ddh_vcm: ddhVcId },
+    relatedDates: { ...basisRefs.relatedDates, ddh_vcm: ddhDate },
   } : null;
 
   const save = async () => {
@@ -177,20 +199,27 @@ export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, i
             <input type="date" value={date} onChange={e => setDate(e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
           </div>
-          <Select label="Gắn HĐNT vận chuyển mới" value={hdntVcId} onChange={setHdntVcId}>
+          <Select label="Căn cứ HĐNT / Phụ lục" value={basis} onChange={applyBasis}>
             <option value="">-- Không gắn --</option>
-            {matchingHDNTs.map(h => <option key={h.contractId} value={h.contractId}>{h.contractId}</option>)}
+            {matchingBasis.map(o => <option key={o.kind + o.contractId} value={`${o.kind}::${o.contractId}`}>{basisLabel(o)}</option>)}
+            {basis && !matchingBasis.some(o => `${o.kind}::${o.contractId}` === basis) && <option value={basis}>{parseBasisValue(basis).contractId}</option>}
           </Select>
           <Select label="Gắn Đơn Đặt Dịch Vụ" value={ddhVcId} onChange={selectDDH}>
             <option value="">-- Không gắn --</option>
             {matchingDDHs.map(d => <option key={d.contractId} value={d.contractId}>{d.contractId}</option>)}
+            {ddhVcId && !matchingDDHs.some(d => d.contractId === ddhVcId) && <option value={ddhVcId}>{ddhVcId}</option>}
           </Select>
         </div>
 
         {Object.keys(sellers).length === 0 && (
           <Alert type="warn">Chưa có công ty bên bán. <button onClick={() => setPage('settings')} className="underline font-medium">Thêm ngay →</button></Alert>
         )}
-        {customerId && sellerId && ddhVcId && <Alert type="info">🔗 Đã gắn Đơn Đặt Dịch Vụ <strong>{ddhVcId}</strong> — 2 khoản phí (Hóa đơn 1 + Hóa đơn 2) tự động lấy từ đơn này (có thể chỉnh sửa bên dưới).</Alert>}
+        {customerId && sellerId && (basisRefs.relatedContracts.pl_vcm || basisRefs.relatedContracts.hdnt_vcm) && (
+          <Alert type="info">📄 Căn cứ: {basisRefs.relatedContracts.pl_vcm
+            ? <>Phụ lục <strong>{basisRefs.relatedContracts.pl_vcm}</strong> kèm HĐNT cũ <strong>{basisRefs.relatedContracts.hdnt_vc || '…'}</strong></>
+            : <>HĐNT <strong>{basisRefs.relatedContracts.hdnt_vcm}</strong></>}</Alert>
+        )}
+        {customerId && sellerId && ddhVcId && <Alert type="info">🔗 Đã gắn Đơn Đặt Dịch Vụ <strong>{ddhVcId}</strong> — 2 khoản phí (Hóa đơn 1 + Hóa đơn 2) và căn cứ hợp đồng tự động lấy từ đơn này (có thể chỉnh sửa bên dưới).</Alert>}
         {customerId && sellerId && stt && (
           <ContractIdPreview
             id={contractId}

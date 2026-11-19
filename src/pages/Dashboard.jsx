@@ -70,8 +70,9 @@ export const Dashboard = ({ customers, stats, setPage, isAdmin = false }) => {
       {/* Khối vận chuyển (Mới) — tạm thời chỉ admin thấy */}
       {isAdmin && <>
       <div className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">🚚 Tạo nhanh — Hợp đồng vận chuyển (Mới)</div>
-      <div className="grid grid-cols-3 gap-3 mb-5">
+      <div className="grid grid-cols-4 gap-3 mb-5">
         <QuickBtn color="bg-green-600" icon="📋" title="Tạo HĐNT vận chuyển (mới)" sub="Cung cấp dịch vụ Logistics" page="create-hdnt_vcm" />
+        <QuickBtn color="bg-blue-600" icon="📎" title="Tạo Phụ lục HĐ" sub="Kèm HĐNT vận chuyển cũ" page="create-pl_vcm" />
         <QuickBtn color="bg-yellow-500" icon="📦" title="Tạo Đơn Đặt Dịch Vụ (mới)" sub="Phí dịch vụ trọn gói" page="create-ddh_vcm" />
         <QuickBtn color="bg-purple-600" icon="✅" title="Tạo BBBG vận chuyển (mới)" sub="Biên bản bàn giao" page="create-bbbg_vcm" />
       </div>

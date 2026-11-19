@@ -14,6 +14,7 @@ import { BBBGUTPreview } from '../previews/BBBGUTPreview';
 import { HDNTVCMPreview } from '../previews/HDNTVCMPreview';
 import { DDHVCMPreview } from '../previews/DDHVCMPreview';
 import { BBBGVCMPreview } from '../previews/BBBGVCMPreview';
+import { PLVCMPreview } from '../previews/PLVCMPreview';
 import { TYPE_COLOR } from '../helpers';
 
 const HTML2PDF_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
@@ -77,7 +78,7 @@ export const ContractViewer = ({ contract, sellers, customers, saleMap = {}, sal
     HDNT: HDNTPreview, DDH: DDHPreview, BBBG: BBBGPreview,
     HDNT_VC: HDNTVCPreview, DDH_VC: DDHVCPreview, BBBG_VC: BBBGVCPreview,
     HDNT_UT: HDNTUTPreview, DDH_UT: DDHUTPreview, BBBG_UT: BBBGUTPreview,
-    HDNT_VCM: HDNTVCMPreview, DDH_VCM: DDHVCMPreview, BBBG_VCM: BBBGVCMPreview,
+    HDNT_VCM: HDNTVCMPreview, DDH_VCM: DDHVCMPreview, BBBG_VCM: BBBGVCMPreview, PL_VCM: PLVCMPreview,
   }[contract.type] || HDNTPreview;
 
   const getFullHtml = (innerHTML) => {

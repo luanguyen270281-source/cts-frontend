@@ -12,6 +12,7 @@ import { DDHVCMPreview, DEFAULT_PAYMENT_TERMS_DDH_VCM } from '../previews/DDHVCM
 import { buildContractId } from '../helpers';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue, findBranchIndexForSnapshot } from '../utils/customerOptions';
 import { api } from '../lib/api';
+import { loadBasisOptions, resolveBasis, basisValueFromRefs, parseBasisValue, pickBasisRefs, basisLabel } from '../utils/vcmBasis';
 
 export const CreateDDHVCM = ({ sellers, customers, onSave, setPage, editData, isAdmin = false, saleProfiles = [] }) => {
   const isEdit = !!editData;
@@ -26,7 +27,9 @@ export const CreateDDHVCM = ({ sellers, customers, onSave, setPage, editData, is
   const [vat1, setVat1] = useState(editData?.goods?.[0]?.vatRate ?? 0);
   const [fee2, setFee2] = useState(editData?.goods?.[1]?.donGia ?? '');
   const [vat2, setVat2] = useState(editData?.goods?.[1]?.vatRate ?? 8);
-  const [hdntVcId, setHdntVcId] = useState(editData?.relatedContracts?.hdnt_vcm || '');
+  // Căn cứ hợp đồng: HĐNT mới (HDNT_VCM) hoặc Phụ lục kèm HĐNT cũ (PL_VCM) — xem utils/vcmBasis.js
+  const [basis, setBasis] = useState(() => basisValueFromRefs(editData?.relatedContracts));
+  const [basisRefs, setBasisRefs] = useState(() => pickBasisRefs(editData?.relatedContracts, editData?.relatedDates));
   const [paymentTerms, setPaymentTerms] = useState(editData?.paymentTerms || DEFAULT_PAYMENT_TERMS_DDH_VCM);
   const [showPreview, setShowPreview] = useState(false);
   // null = số hợp đồng tự sinh theo thông tin bên dưới; nếu khác null là người dùng đã tự sửa
@@ -40,31 +43,41 @@ export const CreateDDHVCM = ({ sellers, customers, onSave, setPage, editData, is
   const customer = selectedBranch ? { ...rawCustomer, ...selectedBranch } : rawCustomer;
   const saleCode = customer.assignedSale?.code || '';
 
-  // Danh sách nhẹ TOÀN BỘ HĐNT vận chuyển mới (không tải hết mọi hợp đồng nữa) — dùng để gắn hợp đồng cha.
-  const [allHDNTs, setAllHDNTs] = useState([]);
+  // Danh sách nhẹ TOÀN BỘ HĐNT mới + Phụ lục (không tải hết mọi hợp đồng) — dùng để chọn căn cứ hợp đồng.
+  const [allBasis, setAllBasis] = useState([]);
   useEffect(() => {
-    api.searchRelatedContracts('HDNT_VCM')
-      .then(rows => setAllHDNTs(rows.map(r => ({ contractId: r.contract_id, customerId: r.customer_id, sellerId: r.seller_id, date: r.date }))))
-      .catch(e => console.error('Không tải được danh sách HĐNT liên quan:', e.message));
+    loadBasisOptions()
+      .then(setAllBasis)
+      .catch(e => console.error('Không tải được danh sách HĐNT / Phụ lục liên quan:', e.message));
   }, []);
 
-  const matchingHDNTs = allHDNTs
-    .filter(c => c.customerId === customerId && c.sellerId === sellerId)
-    .sort((a, b) => b.contractId.localeCompare(a.contractId));
+  const matchingBasis = allBasis.filter(c => c.customerId === customerId && c.sellerId === sellerId);
 
-  // Tự gắn HĐNT mới nhất của cặp KH + Cty bán. Khi SỬA: giữ nguyên HĐNT đã lưu, chỉ tự gắn lại
-  // nếu người dùng đổi khách hàng/bên bán (pairTouched).
+  // Chọn căn cứ → dựng relatedContracts/relatedDates (Phụ lục cần tải thêm để biết HĐNT cũ kèm theo).
+  // reqId bỏ qua kết quả về muộn của lần chọn trước.
+  const reqId = useRef(0);
+  const applyBasis = (value) => {
+    setBasis(value);
+    const my = ++reqId.current;
+    const { kind, contractId: cid } = parseBasisValue(value);
+    const opt = allBasis.find(o => o.kind === kind && o.contractId === cid);
+    if (!opt) { setBasisRefs({ relatedContracts: {}, relatedDates: {} }); return; }
+    resolveBasis(opt)
+      .then(r => { if (my === reqId.current) setBasisRefs(r); })
+      .catch(e => alert('Không tải được Phụ lục hợp đồng: ' + e.message));
+  };
+
+  // Tự chọn căn cứ mới nhất của cặp KH + Cty bán (ưu tiên HĐNT mới, không có thì Phụ lục). Khi SỬA: giữ
+  // nguyên căn cứ đã lưu, chỉ tự chọn lại nếu người dùng đổi khách hàng/bên bán (pairTouched).
   const pairTouched = useRef(false);
   useEffect(() => {
     if (isEdit && !pairTouched.current) return;
-    setHdntVcId(matchingHDNTs[0]?.contractId || '');
-  }, [customerId, sellerId, allHDNTs]);
+    const first = matchingBasis.find(o => o.kind === 'HDNT_VCM') || matchingBasis[0];
+    applyBasis(first ? `${first.kind}::${first.contractId}` : '');
+  }, [customerId, sellerId, allBasis]);
 
   const f1 = Number(fee1) || 0, f2 = Number(fee2) || 0;
   const goods = buildTwoInvoiceGoods(f1, vat1, f2, vat2);
-  // Ngày ký HĐNT đã gắn — in ở dòng "Căn cứ vào hợp đồng nguyên tắc dịch vụ số … ngày …"
-  const hdntDate = allHDNTs.find(h => h.contractId === hdntVcId)?.date
-    ?? (hdntVcId && hdntVcId === editData?.relatedContracts?.hdnt_vcm ? editData?.relatedDates?.hdnt_vcm : '') ?? '';
 
   const autoContractId = buildContractId({ type: 'DDH_VCM', date, saleCode, stt, sellerName: seller.companyName, customerName: customer.companyName });
   const contractId = idOverride !== null ? idOverride : autoContractId;
@@ -73,7 +86,7 @@ export const CreateDDHVCM = ({ sellers, customers, onSave, setPage, editData, is
     contractId, type: 'DDH_VCM', customerId, sellerId, saleCode, stt,
     customerName: customer.companyName, date, status: editData?.status || 'Hiệu lực', goods,
     customerSnapshot: customer, sellerSnapshot: seller,
-    relatedContracts: { hdnt_vcm: hdntVcId }, relatedDates: { hdnt_vcm: hdntVcId ? hdntDate || '' : '' }, paymentTerms,
+    relatedContracts: basisRefs.relatedContracts, relatedDates: basisRefs.relatedDates, paymentTerms,
   } : null;
 
   const save = async () => {
@@ -147,9 +160,11 @@ export const CreateDDHVCM = ({ sellers, customers, onSave, setPage, editData, is
             <input type="date" value={date} onChange={e => setDate(e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
           </div>
-          <Select label="Gắn HĐNT vận chuyển mới" value={hdntVcId} onChange={setHdntVcId}>
+          <Select label="Căn cứ HĐNT / Phụ lục" value={basis} onChange={applyBasis}>
             <option value="">-- Không gắn --</option>
-            {matchingHDNTs.map(h => <option key={h.contractId} value={h.contractId}>{h.contractId}</option>)}
+            {matchingBasis.map(o => <option key={o.kind + o.contractId} value={`${o.kind}::${o.contractId}`}>{basisLabel(o)}</option>)}
+            {/* Căn cứ đã lưu nhưng không còn trong danh sách (VD đã bị xóa) — vẫn hiện để không mất giá trị */}
+            {basis && !matchingBasis.some(o => `${o.kind}::${o.contractId}` === basis) && <option value={basis}>{parseBasisValue(basis).contractId}</option>}
           </Select>
         </div>
 
@@ -157,9 +172,11 @@ export const CreateDDHVCM = ({ sellers, customers, onSave, setPage, editData, is
           <Alert type="warn">Chưa có công ty bên bán. <button onClick={() => setPage('settings')} className="underline font-medium">Thêm ngay →</button></Alert>
         )}
         {customerId && sellerId && (
-          matchingHDNTs.length > 0
-            ? <Alert type="info">🔗 Có {matchingHDNTs.length} HĐNT vận chuyển mới cho cặp này. {hdntVcId ? <>Đang gắn: <strong>{hdntVcId}</strong></> : 'Chưa chọn HĐNT để gắn.'}</Alert>
-            : <Alert type="warn">Cặp KH + Cty bán này chưa có HĐNT vận chuyển mới nào. Bạn có thể tạo HĐNT trước, hoặc để trống.</Alert>
+          matchingBasis.length > 0
+            ? <Alert type="info">🔗 Cặp này có {matchingBasis.length} HĐNT mới / Phụ lục. {basisRefs.relatedContracts.pl_vcm
+                ? <>Đang căn cứ: Phụ lục <strong>{basisRefs.relatedContracts.pl_vcm}</strong> kèm HĐNT cũ <strong>{basisRefs.relatedContracts.hdnt_vc || '…'}</strong></>
+                : basisRefs.relatedContracts.hdnt_vcm ? <>Đang căn cứ: HĐNT <strong>{basisRefs.relatedContracts.hdnt_vcm}</strong></> : 'Chưa chọn căn cứ.'}</Alert>
+            : <Alert type="warn">Cặp KH + Cty bán này chưa có HĐNT vận chuyển mới hoặc Phụ lục HĐ nào. Bạn có thể tạo trước, hoặc để trống.</Alert>
         )}
         {customerId && sellerId && stt && (
           <ContractIdPreview

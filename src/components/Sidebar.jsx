@@ -16,9 +16,6 @@ const NavBtn = ({ item, page, setPage, indent }) => {
       <span className="flex items-center gap-1.5 truncate">
         <span className="text-[13px]">{item.icon}</span>{item.label}
       </span>
-      {item.soon && (
-        <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 bg-blue-950/40 text-blue-300">Sắp có</span>
-      )}
       {item.count !== undefined && (
         <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-semibold shrink-0 ${item.count > 0 ? `${item.color} text-white` : 'bg-blue-950/40 text-blue-400'}`}>
           {item.count}
@@ -77,7 +74,7 @@ export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, canManageUse
       key: 'van_chuyen_moi', header: '🚚 Hợp đồng vận chuyển ( Mới )',
       items: [
         { id: 'hdnt_vcm', icon: '📋', label: 'HĐ Nguyên Tắc', count: counts.HDNT_VCM, color: 'bg-green-500' },
-        { id: 'pl_vcm', icon: '📎', label: 'Phụ Lục Hợp Đồng', soon: true },
+        { id: 'pl_vcm', icon: '📎', label: 'Phụ Lục Hợp Đồng', count: counts.PL_VCM, color: 'bg-blue-500' },
         { id: 'ddh_vcm', icon: '📦', label: 'Đơn Đặt Dịch Vụ', count: counts.DDH_VCM, color: 'bg-yellow-500' },
         { id: 'bbbg_vcm', icon: '✅', label: 'Biên Bản BG', count: counts.BBBG_VCM, color: 'bg-purple-500' },
       ],
