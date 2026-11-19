@@ -4,7 +4,7 @@ import { TYPE_COLOR } from '../helpers';
 
 // stats đến từ RPC contracts_dashboard_stats() (App.jsx) — 9 số đếm + 8 hợp đồng gần nhất, 1 lần gọi
 // nhẹ duy nhất, không còn cần tải toàn bộ hợp đồng vào bộ nhớ chỉ để đếm/hiện vài dòng gần đây.
-export const Dashboard = ({ customers, stats, setPage }) => {
+export const Dashboard = ({ customers, stats, setPage, isAdmin = false }) => {
   const loaded = !!stats;
   const cv = (n) => (loaded ? n : '…');
   const recent = stats?.recent || [];
@@ -66,6 +66,16 @@ export const Dashboard = ({ customers, stats, setPage }) => {
         <QuickBtn color="bg-yellow-500" icon="📦" title="Tạo Đơn Đặt Dịch Vụ" sub="Phí dịch vụ trọn gói" page="create-ddh_vc" />
         <QuickBtn color="bg-purple-600" icon="✅" title="Tạo BBBG vận chuyển" sub="Biên bản bàn giao" page="create-bbbg_vc" />
       </div>
+
+      {/* Khối vận chuyển (Mới) — tạm thời chỉ admin thấy */}
+      {isAdmin && <>
+      <div className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">🚚 Tạo nhanh — Hợp đồng vận chuyển (Mới)</div>
+      <div className="grid grid-cols-3 gap-3 mb-5">
+        <QuickBtn color="bg-green-600" icon="📋" title="Tạo HĐNT vận chuyển (mới)" sub="Cung cấp dịch vụ Logistics" page="create-hdnt_vcm" />
+        <QuickBtn color="bg-yellow-500" icon="📦" title="Tạo Đơn Đặt Dịch Vụ (mới)" sub="Phí dịch vụ trọn gói" page="create-ddh_vcm" />
+        <QuickBtn color="bg-purple-600" icon="✅" title="Tạo BBBG vận chuyển (mới)" sub="Biên bản bàn giao" page="create-bbbg_vcm" />
+      </div>
+      </>}
 
       <div className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">🤝 Tạo nhanh — Hợp đồng ủy thác</div>
       <div className="grid grid-cols-3 gap-3 mb-6">

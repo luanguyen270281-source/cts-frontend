@@ -2,6 +2,7 @@
 const CATEGORY_STYLE = {
   mua_ban: 'border-pink-400',
   van_chuyen: 'border-sky-400',
+  van_chuyen_moi: 'border-cyan-300',
   uy_thac: 'border-amber-400',
   thanh_toan: 'border-emerald-400',
   sales_contract: 'border-rose-400',
@@ -15,6 +16,9 @@ const NavBtn = ({ item, page, setPage, indent }) => {
       <span className="flex items-center gap-1.5 truncate">
         <span className="text-[13px]">{item.icon}</span>{item.label}
       </span>
+      {item.soon && (
+        <span className="text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0 bg-blue-950/40 text-blue-300">Sắp có</span>
+      )}
       {item.count !== undefined && (
         <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-semibold shrink-0 ${item.count > 0 ? `${item.color} text-white` : 'bg-blue-950/40 text-blue-400'}`}>
           {item.count}
@@ -68,6 +72,16 @@ export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, canManageUse
         { id: 'bbbg_vc', icon: '✅', label: 'Biên Bản BG', count: counts.BBBG_VC, color: 'bg-purple-500' },
       ],
     },
+    // Khối mới đang thử nghiệm — tạm thời CHỈ admin thấy (App.jsx cũng chặn các trang *_vcm với tài khoản khác)
+    ...(isAdmin ? [{
+      key: 'van_chuyen_moi', header: '🚚 Hợp đồng vận chuyển ( Mới )',
+      items: [
+        { id: 'hdnt_vcm', icon: '📋', label: 'HĐ Nguyên Tắc', count: counts.HDNT_VCM, color: 'bg-green-500' },
+        { id: 'pl_vcm', icon: '📎', label: 'Phụ Lục Hợp Đồng', soon: true },
+        { id: 'ddh_vcm', icon: '📦', label: 'Đơn Đặt Dịch Vụ', count: counts.DDH_VCM, color: 'bg-yellow-500' },
+        { id: 'bbbg_vcm', icon: '✅', label: 'Biên Bản BG', count: counts.BBBG_VCM, color: 'bg-purple-500' },
+      ],
+    }] : []),
     {
       key: 'uy_thac', header: '🤝 Hợp đồng ủy thác',
       items: [

@@ -30,6 +30,20 @@ export function encodeCustomerOptionValue(customerId, branchIndex) {
   return branchIndex == null ? customerId : `${customerId}${BRANCH_VALUE_SEP}${branchIndex}`;
 }
 
+// Khi mở form SỬA: hợp đồng chỉ lưu customerId gốc + customerSnapshot, không lưu đã chọn nhánh nào.
+// Dò lại nhánh khớp với snapshot (theo MST + tên công ty) để form hiện đúng nhánh đã chọn lúc tạo;
+// không khớp nhánh nào thì trả null (= Mã gốc).
+export function findBranchIndexForSnapshot(customer, snapshot) {
+  if (!customer || !snapshot) return null;
+  const branches = customer.branches || [];
+  const i = branches.findIndex(b =>
+    (b.taxCode || '') === (snapshot.taxCode || '') && (b.companyName || '') === (snapshot.companyName || ''));
+  if (i === -1) return null;
+  // Nhánh trùng hệt thông tin gốc thì coi như đang dùng Mã gốc
+  if ((customer.taxCode || '') === (snapshot.taxCode || '') && (customer.companyName || '') === (snapshot.companyName || '')) return null;
+  return i;
+}
+
 // Tách giá trị chọn được thành { customerId, branchIndex } — branchIndex là null nếu chọn Mã gốc,
 // dùng để lấy đúng thông tin (tên, địa chỉ...) của nhánh đã chọn thay vì luôn hiện thông tin gốc.
 export function parseCustomerOptionValue(value) {

@@ -126,6 +126,8 @@ export const CONTRACT_ABBR = {
   HDNT: 'HĐNTMB', DDH: 'ĐĐH', BBBG: 'BBBG',
   HDNT_VC: 'HĐNTVC', DDH_VC: 'ĐHVC', BBBG_VC: 'BBBGVC',
   HDNT_UT: 'HĐNTUT', DDH_UT: 'ĐHUT', BBBG_UT: 'BBBGUT',
+  // Khối "Hợp đồng vận chuyển (Mới)" — tách riêng hoàn toàn với khối vận chuyển cũ
+  HDNT_VCM: 'HĐNTVCM', DDH_VCM: 'ĐHVCM', BBBG_VCM: 'BBBGVCM',
 };
 
 // Màu badge dùng chung cho mọi nơi hiển thị loại hợp đồng (Dashboard, danh sách, ContractViewer...)
@@ -133,6 +135,7 @@ export const TYPE_COLOR = {
   HDNT: 'green', DDH: 'yellow', BBBG: 'purple',
   HDNT_VC: 'green', DDH_VC: 'yellow', BBBG_VC: 'purple',
   HDNT_UT: 'green', DDH_UT: 'yellow', BBBG_UT: 'purple',
+  HDNT_VCM: 'green', DDH_VCM: 'yellow', BBBG_VCM: 'purple',
 };
 
 export const fmtYYMMDD = (dateStr) => {

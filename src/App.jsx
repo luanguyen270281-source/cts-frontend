@@ -38,6 +38,9 @@ const CreateBBBGVC = lazyNamed(() => import('./pages/CreateBBBGVC'), 'CreateBBBG
 const CreateHDNTUT = lazyNamed(() => import('./pages/CreateHDNTUT'), 'CreateHDNTUT');
 const CreateDDHUT = lazyNamed(() => import('./pages/CreateDDHUT'), 'CreateDDHUT');
 const CreateBBBGUT = lazyNamed(() => import('./pages/CreateBBBGUT'), 'CreateBBBGUT');
+const CreateHDNTVCM = lazyNamed(() => import('./pages/CreateHDNTVCM'), 'CreateHDNTVCM');
+const CreateDDHVCM = lazyNamed(() => import('./pages/CreateDDHVCM'), 'CreateDDHVCM');
+const CreateBBBGVCM = lazyNamed(() => import('./pages/CreateBBBGVCM'), 'CreateBBBGVCM');
 const LoginPage = lazyNamed(() => import('./pages/LoginPage'), 'LoginPage');
 const ResetPasswordPage = lazyNamed(() => import('./pages/ResetPasswordPage'), 'ResetPasswordPage');
 const AdminUsersPage = lazyNamed(() => import('./pages/AdminUsersPage'), 'AdminUsersPage');
@@ -56,22 +59,33 @@ const PageLoadingFallback = () => (
 // renderPage() chỉ chạy trong lúc React render component NÀY, tức là đã ở trong ErrorBoundary.
 const PageContent = ({ renderPage }) => renderPage();
 
+// Trang giữ chỗ cho các mục đã có trên menu nhưng chưa triển khai (VD: Phụ Lục Hợp Đồng)
+const ComingSoon = ({ title }) => (
+  <div className="max-w-xl mx-auto mt-16 bg-white rounded-xl border border-gray-200 shadow-sm p-10 text-center">
+    <div className="text-4xl mb-3">🚧</div>
+    <div className="text-lg font-semibold text-gray-800">{title}</div>
+    <div className="text-sm text-gray-500 mt-1">Mục này sẽ được triển khai sau.</div>
+  </div>
+);
+
 const DOC_TYPE_MAP = {
   HDNT: 'hd_nguyen_tac', DDH: 'don_dat_hang', BBBG: 'bbbg',
   HDNT_VC: 'hd_nguyen_tac_vc', DDH_VC: 'don_dat_dich_vu', BBBG_VC: 'bbbg_vc',
   HDNT_UT: 'hd_nguyen_tac_ut', DDH_UT: 'don_dat_dich_vu_ut', BBBG_UT: 'bbbg_ut',
+  HDNT_VCM: 'hd_nguyen_tac_vcm', DDH_VCM: 'don_dat_dich_vu_vcm', BBBG_VCM: 'bbbg_vcm',
 };
 const CATEGORY_MAP = {
   HDNT: 'mua_ban', DDH: 'mua_ban', BBBG: 'mua_ban',
   HDNT_VC: 'van_chuyen', DDH_VC: 'van_chuyen', BBBG_VC: 'van_chuyen',
   HDNT_UT: 'uy_thac', DDH_UT: 'uy_thac', BBBG_UT: 'uy_thac',
+  HDNT_VCM: 'van_chuyen_moi', DDH_VCM: 'van_chuyen_moi', BBBG_VCM: 'van_chuyen_moi',
 };
 // Khi sửa mã hợp đồng (contractId) của HDNT/DDH (và các biến thể VC/UT), cần dò các hợp đồng
 // con đang tham chiếu tới mã CŨ trong relatedContracts để cập nhật theo mã MỚI luôn.
 // Key bên phải là tên field trong relatedContracts mà hợp đồng con dùng để trỏ tới loại này.
 const REFERENCED_AS = {
-  HDNT: 'hdnt', HDNT_VC: 'hdnt_vc', HDNT_UT: 'hdnt_ut',
-  DDH: 'ddh', DDH_VC: 'ddh_vc', DDH_UT: 'ddh_ut',
+  HDNT: 'hdnt', HDNT_VC: 'hdnt_vc', HDNT_UT: 'hdnt_ut', HDNT_VCM: 'hdnt_vcm',
+  DDH: 'ddh', DDH_VC: 'ddh_vc', DDH_UT: 'ddh_ut', DDH_VCM: 'ddh_vcm',
 };
 
 export default function App() {
@@ -87,6 +101,9 @@ export default function App() {
   // Số đếm theo loại (Sidebar + Dashboard) + 8 hợp đồng gần nhất — 1 lần gọi nhẹ (contracts_dashboard_stats),
   // KHÔNG phụ thuộc vào state contracts đầy đủ ở trên nữa.
   const [dashboardStats, setDashboardStats] = useState(null);
+  // Số đếm khối "Hợp đồng vận chuyển (Mới)" — RPC contracts_dashboard_stats chỉ trả 9 cột cố định, nên
+  // đếm riêng qua list_contracts_paged (limit 1, lấy total_count) để không phải sửa hàm trên DB.
+  const [vcmCounts, setVcmCounts] = useState({ HDNT_VCM: 0, DDH_VCM: 0, BBBG_VCM: 0 });
   const [viewContract, setViewContract] = useState(null);
   const [editContractData, setEditContractData] = useState(null);
   const [paymentRequestCustomerId, setPaymentRequestCustomerId] = useState('');
@@ -205,12 +222,18 @@ export default function App() {
   }, [session]);
 
   // Số đếm Sidebar/Dashboard + 8 hợp đồng gần nhất — tải lại mỗi khi có thay đổi hợp đồng (contractsVersion)
+  const isAdminRole = profile?.role === 'admin';
   useEffect(() => {
     if (!session) return;
     api.contractsDashboardStats()
       .then(setDashboardStats)
       .catch(e => console.error('Không tải được số đếm hợp đồng:', e.message));
-  }, [session, contractsVersion]);
+    if (!isAdminRole) return; // khối vận chuyển (Mới) tạm thời chỉ mở cho admin
+    const VCM_TYPES = ['HDNT_VCM', 'DDH_VCM', 'BBBG_VCM'];
+    Promise.all(VCM_TYPES.map(t => api.listContractsPaged({ type: t, limit: 1 }).then(r => r.totalCount)))
+      .then(([h, d, b]) => setVcmCounts({ HDNT_VCM: h, DDH_VCM: d, BBBG_VCM: b }))
+      .catch(e => console.error('Không tải được số đếm hợp đồng vận chuyển (mới):', e.message));
+  }, [session, contractsVersion, isAdminRole]);
 
   const handleLogout = () => supabase.auth.signOut();
 
@@ -620,20 +643,22 @@ export default function App() {
   const counts = dashboardStats
     ? { HDNT: dashboardStats.hdnt, DDH: dashboardStats.ddh, BBBG: dashboardStats.bbbg,
         HDNT_VC: dashboardStats.hdnt_vc, DDH_VC: dashboardStats.ddh_vc, BBBG_VC: dashboardStats.bbbg_vc,
-        HDNT_UT: dashboardStats.hdnt_ut, DDH_UT: dashboardStats.ddh_ut, BBBG_UT: dashboardStats.bbbg_ut }
-    : { HDNT: 0, DDH: 0, BBBG: 0, HDNT_VC: 0, DDH_VC: 0, BBBG_VC: 0, HDNT_UT: 0, DDH_UT: 0, BBBG_UT: 0 };
+        HDNT_UT: dashboardStats.hdnt_ut, DDH_UT: dashboardStats.ddh_ut, BBBG_UT: dashboardStats.bbbg_ut, ...vcmCounts }
+    : { HDNT: 0, DDH: 0, BBBG: 0, HDNT_VC: 0, DDH_VC: 0, BBBG_VC: 0, HDNT_UT: 0, DDH_UT: 0, BBBG_UT: 0, ...vcmCounts };
   const noSellers = Object.keys(sellers).length === 0;
 
   const renderPage = () => {
+    // Khối "Hợp đồng vận chuyển (Mới)" (mọi trang *_vcm: danh sách / tạo / sửa / phụ lục) tạm thời chỉ admin vào được
+    if (!isAdmin && /_vcm$/.test(page)) return <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} isAdmin={isAdmin} />;
     switch (page) {
-      case 'dashboard': return <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} />;
+      case 'dashboard': return <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} isAdmin={isAdmin} />;
       case 'settings':  return isAdmin ? (
         <div className="space-y-6">
           <SellersPage sellers={sellers} onSave={saveSeller} onDelete={deleteSeller} />
           <ApiKeyManager />
           <DepartmentsManager departments={departments} onSave={saveDepartment} onDelete={deleteDepartment} />
         </div>
-      ) : <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} />;
+      ) : <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} isAdmin={isAdmin} />;
       case 'customers':    return <CustomersPage customers={customers} departments={departments} onSave={saveCustomer} onDelete={deleteCustomer} onBulkImport={bulkImportCustomers} saleProfiles={saleProfiles} isAdmin={isAdmin} profile={profile} />;
       case 'invoice_goods': return <InvoiceGoodsPage onBulkImport={bulkImportInvoiceGoods} onDelete={deleteInvoiceGoodsRow} onDeleteMany={bulkDeleteInvoiceGoods} isAdmin={isAdmin} isHR={isHR} customers={customers} sellers={sellers} saleProfiles={saleProfiles} />;
       case 'cash_flow': return <CashFlowSummary batches={cashFlowBatches} customers={customers} sellers={sellers} isAdmin={isAdmin} saleProfiles={saleProfiles} onSave={saveCashFlowBatch} onDelete={deleteCashFlowBatchRow}
@@ -679,6 +704,11 @@ export default function App() {
       case 'hdnt_ut':      return <ContractListPage type="HDNT_UT" refreshVersion={contractsVersion} customers={customers} sellers={sellers} saleMap={saleMap} saleProfiles={saleProfiles} onAssign={assignContract} setPage={setPage} setViewContract={handleViewContract} onDelete={deleteContract} onDeleteMany={deleteContracts} onEdit={handleEditContract} />;
       case 'ddh_ut':       return <ContractListPage type="DDH_UT"  refreshVersion={contractsVersion} customers={customers} sellers={sellers} saleMap={saleMap} saleProfiles={saleProfiles} onAssign={assignContract} setPage={setPage} setViewContract={handleViewContract} onDelete={deleteContract} onDeleteMany={deleteContracts} onEdit={handleEditContract} />;
       case 'bbbg_ut':      return <ContractListPage type="BBBG_UT" refreshVersion={contractsVersion} customers={customers} sellers={sellers} saleMap={saleMap} saleProfiles={saleProfiles} onAssign={assignContract} setPage={setPage} setViewContract={handleViewContract} onDelete={deleteContract} onDeleteMany={deleteContracts} onEdit={handleEditContract} />;
+      // Khối "Hợp đồng vận chuyển (Mới)" — tách riêng với khối vận chuyển cũ (type *_VCM)
+      case 'hdnt_vcm':     return <ContractListPage type="HDNT_VCM" refreshVersion={contractsVersion} customers={customers} sellers={sellers} saleMap={saleMap} saleProfiles={saleProfiles} onAssign={assignContract} setPage={setPage} setViewContract={handleViewContract} onDelete={deleteContract} onDeleteMany={deleteContracts} onEdit={handleEditContract} />;
+      case 'ddh_vcm':      return <ContractListPage type="DDH_VCM"  refreshVersion={contractsVersion} customers={customers} sellers={sellers} saleMap={saleMap} saleProfiles={saleProfiles} onAssign={assignContract} setPage={setPage} setViewContract={handleViewContract} onDelete={deleteContract} onDeleteMany={deleteContracts} onEdit={handleEditContract} />;
+      case 'bbbg_vcm':     return <ContractListPage type="BBBG_VCM" refreshVersion={contractsVersion} customers={customers} sellers={sellers} saleMap={saleMap} saleProfiles={saleProfiles} onAssign={assignContract} setPage={setPage} setViewContract={handleViewContract} onDelete={deleteContract} onDeleteMany={deleteContracts} onEdit={handleEditContract} />;
+      case 'pl_vcm':       return <ComingSoon title="Phụ Lục Hợp Đồng (Vận chuyển mới)" />;
       case 'foreign_sellers': return <ForeignSellersPage foreignSellers={foreignSellers} onSave={saveForeignSeller} onDelete={deleteForeignSeller} />;
       case 'sales_contract': return <SalesContractPage salesContracts={salesContracts} customers={customers} foreignSellers={foreignSellers} onSaveForeignSeller={saveForeignSeller} onSave={saveSalesContract} onDelete={deleteSalesContractRow} isAdmin={isAdmin} />;
       case 'create-hdnt':  return <CreateHDNT sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} profile={profile} saleProfiles={saleProfiles} />;
@@ -690,6 +720,9 @@ export default function App() {
       case 'create-hdnt_ut': return <CreateHDNTUT sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} />;
       case 'create-ddh_ut':  return <CreateDDHUT  sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} />;
       case 'create-bbbg_ut': return <CreateBBBGUT sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} />;
+      case 'create-hdnt_vcm': return <CreateHDNTVCM sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} />;
+      case 'create-ddh_vcm':  return <CreateDDHVCM  sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} />;
+      case 'create-bbbg_vcm': return <CreateBBBGVCM sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} />;
       case 'edit-hdnt':    return <CreateHDNT sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} profile={profile} saleProfiles={saleProfiles} editData={editContractData} />;
       case 'edit-ddh':     return <CreateDDH  sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} profile={profile} saleProfiles={saleProfiles} onCreateCustomer={saveCustomer} onUpdateSeller={saveSeller} editData={editContractData} />;
       case 'edit-bbbg':    return <CreateBBBG sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} profile={profile} saleProfiles={saleProfiles} onCreateCustomer={saveCustomer} onUpdateSeller={saveSeller} editData={editContractData} />;
@@ -699,10 +732,13 @@ export default function App() {
       case 'edit-hdnt_ut': return <CreateHDNTUT sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} editData={editContractData} />;
       case 'edit-ddh_ut':  return <CreateDDHUT  sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} editData={editContractData} />;
       case 'edit-bbbg_ut': return <CreateBBBGUT sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} editData={editContractData} />;
+      case 'edit-hdnt_vcm': return <CreateHDNTVCM sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} editData={editContractData} />;
+      case 'edit-ddh_vcm':  return <CreateDDHVCM  sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} editData={editContractData} />;
+      case 'edit-bbbg_vcm': return <CreateBBBGVCM sellers={sellers} customers={customers} onSave={saveContract} setPage={setPage} isAdmin={isAdmin} saleProfiles={saleProfiles} editData={editContractData} />;
       case 'my-profile': return <CompleteProfilePage profile={profile} departments={departments} needsMaSale={needsMaSale}
           onDone={(updated) => setProfile(updated)} isEdit={true} />;
-      case 'admin-users':  return canManageUsers ? <AdminUsersPage departments={departments} isAdmin={isAdmin} /> : <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} />;
-      default:             return <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} />;
+      case 'admin-users':  return canManageUsers ? <AdminUsersPage departments={departments} isAdmin={isAdmin} /> : <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} isAdmin={isAdmin} />;
+      default:             return <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} isAdmin={isAdmin} />;
     }
   };
 

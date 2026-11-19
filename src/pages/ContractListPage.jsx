@@ -8,9 +8,9 @@ import { BulkContractViewer } from './BulkContractViewer';
 import { SaleSearchDropdown } from '../components/SaleSearchDropdown';
 import { Pagination } from '../components/Pagination';
 
-const FEE_TYPES = ['DDH', 'BBBG', 'DDH_VC', 'BBBG_VC', 'DDH_UT', 'BBBG_UT'];
+const FEE_TYPES = ['DDH', 'BBBG', 'DDH_VC', 'BBBG_VC', 'DDH_UT', 'BBBG_UT', 'DDH_VCM', 'BBBG_VCM'];
 const INVOICE_NO_TYPES = ['DDH', 'BBBG']; // chỉ loại Mua bán mới có tính năng chọn số hóa đơn có sẵn
-const HDNT_TYPES = ['HDNT', 'HDNT_VC', 'HDNT_UT']; // chỉ 3 loại HĐ Nguyên Tắc mới có cột "Kế toán nhận Hợp đồng"
+const HDNT_TYPES = ['HDNT', 'HDNT_VC', 'HDNT_UT', 'HDNT_VCM']; // chỉ các loại HĐ Nguyên Tắc mới có cột "Kế toán nhận Hợp đồng"
 const PAGE_SIZE = 30;
 
 // Tìm kiếm/lọc/phân trang ngay ở server qua RPC list_contracts_paged — không còn tải hết hợp đồng
@@ -124,11 +124,13 @@ export const ContractListPage = ({ type, refreshVersion, customers, sellers, sal
     HDNT: 'Hợp Đồng Nguyên Tắc', DDH: 'Đơn Đặt Hàng', BBBG: 'Biên Bản Bàn Giao',
     HDNT_VC: 'HĐ Nguyên Tắc (Vận chuyển)', DDH_VC: 'Đơn Đặt Dịch Vụ', BBBG_VC: 'Biên Bản Bàn Giao (Vận chuyển)',
     HDNT_UT: 'HĐ Nguyên Tắc (Ủy thác)', DDH_UT: 'Đơn Đặt Dịch Vụ Ủy Thác', BBBG_UT: 'Biên Bản Bàn Giao (Ủy thác)',
+    HDNT_VCM: 'HĐ Nguyên Tắc (Vận chuyển mới)', DDH_VCM: 'Đơn Đặt Dịch Vụ (Vận chuyển mới)', BBBG_VCM: 'Biên Bản Bàn Giao (Vận chuyển mới)',
   };
   const createPages = {
     HDNT: 'create-hdnt', DDH: 'create-ddh', BBBG: 'create-bbbg',
     HDNT_VC: 'create-hdnt_vc', DDH_VC: 'create-ddh_vc', BBBG_VC: 'create-bbbg_vc',
     HDNT_UT: 'create-hdnt_ut', DDH_UT: 'create-ddh_ut', BBBG_UT: 'create-bbbg_ut',
+    HDNT_VCM: 'create-hdnt_vcm', DDH_VCM: 'create-ddh_vcm', BBBG_VCM: 'create-bbbg_vcm',
   };
   const showTotal = FEE_TYPES.includes(type);
 
