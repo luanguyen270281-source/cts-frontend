@@ -29,6 +29,27 @@ async function base64ToBlob(base64, mediaType) {
   const res = await fetch(`data:${mediaType};base64,${base64}`);
   return res.blob();
 }
+
+// 1 file ảnh hóa đơn VAT có thể được nhiều hợp đồng dùng chung (BBBG dùng lại ảnh của ĐĐH).
+// Còn hợp đồng nào (ngoài excludeContractId) trỏ tới file này không — qua RPC SECURITY DEFINER vì người dùng
+// không thấy hợp đồng của người khác. Trả về true/false, hoặc null nếu không kiểm tra được (RPC lỗi / chưa tạo)
+// → nơi gọi phải coi null là "không chắc": KHÔNG xóa file, KHÔNG dùng lại path.
+async function vatInvoicePathInUse(path, excludeContractId = null) {
+  const { data, error } = await supabase.rpc('vat_invoice_path_in_use', {
+    p_path: path, p_exclude_contract: excludeContractId,
+  });
+  if (error) { console.error('Không kiểm tra được ảnh hóa đơn dùng chung:', error.message); return null; }
+  return data === true;
+}
+
+// Xóa file ảnh nếu không còn hợp đồng nào khác (ngoài contractId) dùng. Phải gọi TRƯỚC khi hợp đồng contractId
+// bỏ trỏ tới file: policy xóa của bucket chỉ cho xóa file mà 1 hợp đồng người dùng xem được đang trỏ tới.
+// Lỗi chỉ log, không chặn việc lưu/xóa hợp đồng.
+async function removeVatInvoiceIfUnused(path, contractId) {
+  if ((await vatInvoicePathInUse(path, contractId)) !== false) return; // còn dùng chung, hoặc không chắc → giữ
+  const { error } = await supabase.storage.from(VAT_INVOICE_BUCKET).remove([path]);
+  if (error) console.error('Không xóa được ảnh hóa đơn VAT trong Storage:', error.message);
+}
 // 9 cột theo dõi hồ sơ "SALE GỬI / NHÂN SỰ GỬI / KẾ TOÁN NHẬN HỒ SƠ / KẾ TOÁN NHẬN HỢP ĐỒNG"
 // trên bảng invoice_goods.
 const INVOICE_GOODS_WORKFLOW_FIELDS = [
@@ -226,15 +247,18 @@ export const api = {
     }
 
     let vatInvoiceImageColumn = null;
-    let uploadedPath = null;
     if (vatInvoiceImage?.path && vatInvoiceImage.path === currentPath) {
       // Ảnh không đổi (getContractFull trả kèm path) → giữ nguyên file cũ. Trước đây mỗi lần sửa + Lưu đều
       // upload thêm 1 bản mới và bỏ rơi bản cũ trong Storage → Storage phình dần.
       vatInvoiceImageColumn = { path: currentPath, mediaType: vatInvoiceImage.mediaType };
+    } else if (vatInvoiceImage?.path && (await vatInvoicePathInUse(vatInvoiceImage.path)) === true) {
+      // Ảnh lấy từ hợp đồng KHÁC (BBBG tự lấy ảnh từ ĐĐH) và file đó vẫn đang được dùng → dùng chung file,
+      // không upload bản copy (trước đây mỗi BBBG 1 bản copy → ~47% Storage là ảnh trùng). Xóa hợp đồng nào
+      // cũng chỉ xóa file khi không còn hợp đồng khác dùng (removeVatInvoiceIfUnused).
+      vatInvoiceImageColumn = { path: vatInvoiceImage.path, mediaType: vatInvoiceImage.mediaType };
     } else if (vatInvoiceImage?.data) {
-      // Ảnh mới chọn, hoặc ảnh lấy từ hợp đồng KHÁC (BBBG tự lấy ảnh từ ĐĐH — path khác currentPath) →
-      // upload thành file riêng của hợp đồng này (không dùng chung file, để xóa hợp đồng này không làm
-      // mất ảnh của hợp đồng kia). Cột DB chỉ lưu path.
+      // Ảnh mới chọn (hoặc file của hợp đồng kia đã bị xóa / không kiểm tra được) → upload file mới.
+      // Cột DB chỉ lưu path.
       // Path = uuid ngẫu nhiên (không dùng id hợp đồng) — sinh được ngay cả khi hợp đồng chưa có id
       // (trường hợp tạo mới), không cần ghi 2 lần (insert rồi mới update lại path).
       const path = `${crypto.randomUUID()}.${mediaTypeToExt(vatInvoiceImage.mediaType)}`;
@@ -244,7 +268,6 @@ export const api = {
         .upload(path, blob, { contentType: vatInvoiceImage.mediaType });
       if (uploadError) throw new Error('Lỗi upload ảnh hóa đơn VAT: ' + uploadError.message);
       vatInvoiceImageColumn = { path, mediaType: vatInvoiceImage.mediaType };
-      uploadedPath = path;
     }
     const payload = {
       category, doc_type: docType,
@@ -257,14 +280,12 @@ export const api = {
     // bucket chỉ cho xóa file đang có hợp đồng trỏ tới — để script dọn Storage xử lý, hiếm xảy ra.)
 
     if (_dbId) {
-      // Đổi sang ảnh khác → xóa file cũ. Phải xóa TRƯỚC khi update: policy xóa của bucket chỉ cho xóa file
-      // mà 1 hợp đồng (người dùng xem được) đang trỏ tới — update xong thì không còn hợp đồng nào trỏ tới
-      // file cũ nữa, lệnh xóa sẽ bị chặn âm thầm. Lỗi xóa chỉ log, không chặn việc lưu.
+      // Đổi sang ảnh khác → xóa file cũ nếu không hợp đồng nào khác dùng chung. Phải xóa TRƯỚC khi update
+      // (xem removeVatInvoiceIfUnused).
       // Gỡ ảnh (null) thì KHÔNG xóa file ngay — phòng trường hợp ảnh tải về lỗi khiến form tưởng là "không
       // có ảnh"; file mồ côi sẽ được dọn bằng script dọn Storage.
-      if (uploadedPath && currentPath && currentPath !== uploadedPath) {
-        const { error: removeError } = await supabase.storage.from(VAT_INVOICE_BUCKET).remove([currentPath]);
-        if (removeError) console.error('Không xóa được ảnh hóa đơn VAT cũ trong Storage:', removeError.message);
+      if (vatInvoiceImageColumn && currentPath && currentPath !== vatInvoiceImageColumn.path) {
+        await removeVatInvoiceIfUnused(currentPath, _dbId);
       }
       const { data, error } = await supabase
         .from('contracts').update(payload).eq('id', _dbId).select().single();
@@ -295,10 +316,8 @@ export const api = {
     // Dọn ảnh trong Storage trước khi xóa row (nếu đã migrate) — không throw nếu lỗi, chỉ log,
     // để 1 lỗi Storage không chặn được việc xóa hợp đồng.
     const { data: row } = await supabase.from('contracts').select('vat_invoice_image').eq('id', dbId).single();
-    if (row?.vat_invoice_image?.path) {
-      const { error: removeError } = await supabase.storage.from(VAT_INVOICE_BUCKET).remove([row.vat_invoice_image.path]);
-      if (removeError) console.error('Không xóa được ảnh hóa đơn VAT trong Storage:', removeError.message);
-    }
+    // File có thể đang dùng chung với hợp đồng khác (BBBG ↔ ĐĐH) → chỉ xóa khi không còn ai dùng.
+    if (row?.vat_invoice_image?.path) await removeVatInvoiceIfUnused(row.vat_invoice_image.path, dbId);
     const { error } = await supabase.from('contracts').delete().eq('id', dbId);
     if (error) throw new Error(error.message);
   },
