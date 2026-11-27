@@ -196,7 +196,8 @@ export const api = {
         console.error('Không tải được ảnh hóa đơn VAT từ Storage:', downloadError.message);
       } else {
         const base64 = await blobToBase64(blob);
-        row.data = { ...row.data, vatInvoiceImage: { data: base64, mediaType: row.vat_invoice_image.mediaType } };
+        // Giữ kèm path để khi Lưu lại (sửa hợp đồng) upsertContract nhận ra ảnh không đổi → không upload lại.
+        row.data = { ...row.data, vatInvoiceImage: { data: base64, mediaType: row.vat_invoice_image.mediaType, path: row.vat_invoice_image.path } };
       }
     } else if (row.vat_invoice_image?.data) {
       // Legacy — ảnh chưa migrate, vẫn còn nằm thẳng trong jsonb như trước.
@@ -210,9 +211,30 @@ export const api = {
     // vì cùng 1 cột jsonb nặng (do ảnh) khiến Postgres phải giải nén toàn bộ mỗi lần đọc dù chỉ cần vài field nhẹ,
     // làm list_contracts_slim chậm hẳn dù đã cố lọc bỏ field này khỏi kết quả trả về.
     const { vatInvoiceImage, ...restContract } = contract;
+    // Không có key vatInvoiceImage (VD: App.saveContract cập nhật hợp đồng con khi đổi số HĐNT/ĐĐH — data lấy
+    // từ DB không kèm ảnh) → KHÔNG đụng cột ảnh. Trước đây trường hợp này ghi đè null → hợp đồng con mất ảnh.
+    // Có key nhưng = null → người dùng đã Gỡ ảnh → xóa ảnh khỏi hợp đồng.
+    const touchesImage = Object.prototype.hasOwnProperty.call(contract, 'vatInvoiceImage');
+
+    // Ảnh đang lưu của CHÍNH hợp đồng này (khi sửa)
+    let currentPath = null;
+    if (_dbId && touchesImage) {
+      const { data: cur, error: curError } = await supabase
+        .from('contracts').select('vat_invoice_image').eq('id', _dbId).single();
+      if (curError) throw new Error(curError.message);
+      currentPath = cur?.vat_invoice_image?.path || null;
+    }
+
     let vatInvoiceImageColumn = null;
-    if (vatInvoiceImage?.data) {
-      // Ảnh mới chọn (base64 trong state) — upload lên Storage, cột DB chỉ lưu path.
+    let uploadedPath = null;
+    if (vatInvoiceImage?.path && vatInvoiceImage.path === currentPath) {
+      // Ảnh không đổi (getContractFull trả kèm path) → giữ nguyên file cũ. Trước đây mỗi lần sửa + Lưu đều
+      // upload thêm 1 bản mới và bỏ rơi bản cũ trong Storage → Storage phình dần.
+      vatInvoiceImageColumn = { path: currentPath, mediaType: vatInvoiceImage.mediaType };
+    } else if (vatInvoiceImage?.data) {
+      // Ảnh mới chọn, hoặc ảnh lấy từ hợp đồng KHÁC (BBBG tự lấy ảnh từ ĐĐH — path khác currentPath) →
+      // upload thành file riêng của hợp đồng này (không dùng chung file, để xóa hợp đồng này không làm
+      // mất ảnh của hợp đồng kia). Cột DB chỉ lưu path.
       // Path = uuid ngẫu nhiên (không dùng id hợp đồng) — sinh được ngay cả khi hợp đồng chưa có id
       // (trường hợp tạo mới), không cần ghi 2 lần (insert rồi mới update lại path).
       const path = `${crypto.randomUUID()}.${mediaTypeToExt(vatInvoiceImage.mediaType)}`;
@@ -222,19 +244,28 @@ export const api = {
         .upload(path, blob, { contentType: vatInvoiceImage.mediaType });
       if (uploadError) throw new Error('Lỗi upload ảnh hóa đơn VAT: ' + uploadError.message);
       vatInvoiceImageColumn = { path, mediaType: vatInvoiceImage.mediaType };
-    } else if (vatInvoiceImage?.path) {
-      // Đã là path Storage sẵn (không xảy ra trong luồng hiện tại vì getContractFull luôn trả base64,
-      // nhưng xử lý phòng hờ) — giữ nguyên, không upload lại.
-      vatInvoiceImageColumn = vatInvoiceImage;
+      uploadedPath = path;
     }
     const payload = {
       category, doc_type: docType,
       contract_id: contract.contractId,
       data: restContract,
-      vat_invoice_image: vatInvoiceImageColumn,
       updated_at: new Date().toISOString(),
     };
+    if (touchesImage) payload.vat_invoice_image = vatInvoiceImageColumn;
+    // (Lưu thất bại sau khi đã upload → file vừa upload thành mồ côi; không xóa ngay được vì policy xóa của
+    // bucket chỉ cho xóa file đang có hợp đồng trỏ tới — để script dọn Storage xử lý, hiếm xảy ra.)
+
     if (_dbId) {
+      // Đổi sang ảnh khác → xóa file cũ. Phải xóa TRƯỚC khi update: policy xóa của bucket chỉ cho xóa file
+      // mà 1 hợp đồng (người dùng xem được) đang trỏ tới — update xong thì không còn hợp đồng nào trỏ tới
+      // file cũ nữa, lệnh xóa sẽ bị chặn âm thầm. Lỗi xóa chỉ log, không chặn việc lưu.
+      // Gỡ ảnh (null) thì KHÔNG xóa file ngay — phòng trường hợp ảnh tải về lỗi khiến form tưởng là "không
+      // có ảnh"; file mồ côi sẽ được dọn bằng script dọn Storage.
+      if (uploadedPath && currentPath && currentPath !== uploadedPath) {
+        const { error: removeError } = await supabase.storage.from(VAT_INVOICE_BUCKET).remove([currentPath]);
+        if (removeError) console.error('Không xóa được ảnh hóa đơn VAT cũ trong Storage:', removeError.message);
+      }
       const { data, error } = await supabase
         .from('contracts').update(payload).eq('id', _dbId).select().single();
       if (error) throw new Error(error.message);
@@ -250,8 +281,7 @@ export const api = {
   },
 
   // Cập nhật nhanh 1-vài field nhẹ trong data jsonb (VD: sửa điều khoản ngay ở màn Xem) — không đi qua
-  // upsertContract vì hàm đó thấy contract.vatInvoiceImage (base64 tải lại từ getContractFull) sẽ tưởng
-  // là ảnh mới rồi upload lại lên Storage mỗi lần lưu, rác dần Storage với ảnh y hệt nhau.
+  // upsertContract để khỏi phải gửi lại toàn bộ hợp đồng + ảnh.
   async patchContractData(dbId, patch) {
     const { data: row, error: readError } = await supabase.from('contracts').select('data').eq('id', dbId).single();
     if (readError) throw new Error(readError.message);
