@@ -394,8 +394,8 @@ export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin
           'Số hợp đồng': matchHdntNumbers(r, hdntList, sellers).join(', '),
           'Sale gửi': w.sale_sent ? 'Đã gửi' : 'Chưa gửi',
           'Ngày Sale gửi': w.sale_sent_date || '',
-          'Hợp đồng Sale gửi': w.sale_contract_sent ? 'Đã gửi' : 'Chưa gửi',
-          'Ngày HĐ Sale gửi': w.sale_contract_sent_date || '',
+          'Hợp đồng nguyên tắc': w.sale_contract_sent ? 'Đã gửi' : 'Chưa gửi',
+          'Ngày gửi HĐNT': w.sale_contract_sent_date || '',
           'Nhân sự gửi': w.hr_sent ? 'Đã gửi' : 'Chưa gửi',
           'Ngày Nhân sự gửi': w.hr_sent_date || '',
           'Kế toán nhận hồ sơ': w.accounting_received ? 'Đã nhận' : 'Chưa nhận',
@@ -413,7 +413,7 @@ export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin
         { wch: 6 }, { wch: 16 }, { wch: 12 }, { wch: 36 }, { wch: 14 },   // STT, Số HĐ, Ngày, Khách, Mã khách
         { wch: 30 }, { wch: 18 }, { wch: 12 }, { wch: 16 },               // Công ty bán, Sale, Số mặt hàng, Tổng tiền
         { wch: 18 }, { wch: 24 },                                         // Tình trạng hóa đơn, Số HĐNT
-        { wch: 12 }, { wch: 14 }, { wch: 18 }, { wch: 16 },               // Sale gửi, Ngày, HĐ Sale gửi, Ngày HĐ
+        { wch: 12 }, { wch: 14 }, { wch: 18 }, { wch: 16 },               // Sale gửi, Ngày, HĐ nguyên tắc, Ngày gửi HĐNT
         { wch: 12 }, { wch: 16 },                                         // Nhân sự gửi, Ngày
         { wch: 18 }, { wch: 22 }, { wch: 20 }, { wch: 24 },               // KT nhận hồ sơ/ngày, KT nhận HĐ/ngày
         { wch: 12 }, { wch: 24 },                                         // Hạn, Ghi chú hóa đơn
@@ -792,8 +792,8 @@ export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin
               <ResizableTh col="hdnt"     className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Số hợp đồng</ResizableTh>
               <ResizableTh col="sale_sent"                 className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Sale gửi</ResizableTh>
               <ResizableTh col="sale_sent_date"            className="text-center px-3 py-3"   colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày Sale gửi</ResizableTh>
-              <ResizableTh col="sale_contract_sent"        className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Hợp đồng Sale gửi</ResizableTh>
-              <ResizableTh col="sale_contract_sent_date"   className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày HĐ Sale gửi</ResizableTh>
+              <ResizableTh col="sale_contract_sent"        className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Hợp đồng nguyên tắc</ResizableTh>
+              <ResizableTh col="sale_contract_sent_date"   className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày gửi HĐNT</ResizableTh>
               <ResizableTh col="hr_sent"                   className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Nhân sự gửi</ResizableTh>
               <ResizableTh col="hr_sent_date"               className="text-center px-3 py-3"   colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày Nhân sự gửi</ResizableTh>
               <ResizableTh col="accounting_received"       className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Kế toán nhận hồ sơ</ResizableTh>
