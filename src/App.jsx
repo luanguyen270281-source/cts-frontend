@@ -132,9 +132,15 @@ export default function App() {
     return () => subscription.unsubscribe();
   }, []);
 
+  // Các effect tải dữ liệu phụ thuộc vào ID người dùng, KHÔNG phụ thuộc cả object `session`: Supabase tạo object
+  // session mới mỗi lần làm mới token (~1 giờ) và mỗi lần người dùng quay lại tab → trước đây mỗi lần như vậy
+  // app tải lại toàn bộ khách hàng (~1,5 MB) + sellers/departments/profile/số đếm — ~2.400 lần/ngày, chiếm gần
+  // hết Egress của Supabase. ID chỉ đổi khi đăng nhập/đăng xuất → chỉ tải khi mở app / F5 / đăng nhập.
+  const userId = session?.user?.id;
+
   // Load data once logged in
   useEffect(() => {
-    if (!session) return;
+    if (!userId) return;
     setLoadError(null);
     (async () => {
       try {
@@ -212,12 +218,12 @@ export default function App() {
         setLoadError(e.message || 'Có lỗi không xác định.');
       }
     })();
-  }, [session]);
+  }, [userId]);
 
   // Số đếm Sidebar/Dashboard + 8 hợp đồng gần nhất — tải lại mỗi khi có thay đổi hợp đồng (contractsVersion)
   const isAdminRole = profile?.role === 'admin';
   useEffect(() => {
-    if (!session) return;
+    if (!userId) return;
     api.contractsDashboardStats()
       .then(setDashboardStats)
       .catch(e => console.error('Không tải được số đếm hợp đồng:', e.message));
@@ -226,7 +232,7 @@ export default function App() {
     Promise.all(VCM_TYPES.map(t => api.listContractsPaged({ type: t, limit: 1 }).then(r => r.totalCount)))
       .then(counts => setVcmCounts(Object.fromEntries(VCM_TYPES.map((t, i) => [t, counts[i]]))))
       .catch(e => console.error('Không tải được số đếm hợp đồng vận chuyển (mới):', e.message));
-  }, [session, contractsVersion, isAdminRole]);
+  }, [userId, contractsVersion, isAdminRole]);
 
   const handleLogout = () => supabase.auth.signOut();
 
