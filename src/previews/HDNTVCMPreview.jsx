@@ -1,5 +1,5 @@
 // File: src/previews/HDNTVCMPreview.jsx
-// HĐ Nguyên Tắc — khối "Hợp đồng vận chuyển (Mới)", dựng theo mẫu "VC-HDNT T11.26 (2 hoá đơn)".
+// HĐ Nguyên Tắc — khối "Hợp đồng vận chuyển (Mới)", dựng theo mẫu "VC-HDNT T11.26" (01 hóa đơn GTGT gồm 02 dòng).
 import { SignatureBlock } from './SignatureBlock';
 import { fmtDate } from '../helpers';
 import { HDNT_VCM_ARTICLES } from '../data/hdntVCMArticles';

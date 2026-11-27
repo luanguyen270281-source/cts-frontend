@@ -2,7 +2,7 @@
 // Tạo / Sửa Phụ Lục Hợp Đồng — khối "Hợp đồng vận chuyển (Mới)".
 // Dùng khi khách KHÔNG làm mới hợp đồng: chọn 1 HĐ Nguyên Tắc vận chuyển CŨ (HDNT_VC) → Bên A / Bên B
 // tự điền theo đúng thông tin đã ký trong HĐNT đó (customerSnapshot / sellerSnapshot), phụ lục sửa phạm
-// vi dịch vụ + tách 02 hóa đơn. Đơn đặt dịch vụ / Biên bản BG của khối mới có thể căn cứ vào phụ lục này.
+// vi dịch vụ + xuất 01 hóa đơn GTGT gồm 02 dòng. Đơn đặt dịch vụ / Biên bản BG của khối mới có thể căn cứ vào phụ lục này.
 import { useState, useEffect, useRef } from 'react';
 import { SearchableSelect } from '../components/SearchableSelect';
 import { SaleSearchDropdown } from '../components/SaleSearchDropdown';

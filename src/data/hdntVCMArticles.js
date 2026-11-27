@@ -1,11 +1,14 @@
 // File: src/data/hdntVCMArticles.js
-// Điều khoản HĐ Nguyên Tắc — Hợp đồng vận chuyển (Mới), theo mẫu "VC-HDNT T11.26 (2 hoá đơn)" — 13 điều.
+// Điều khoản HĐ Nguyên Tắc — Hợp đồng vận chuyển (Mới), theo mẫu "VC-HDNT T11.26" (bản 27/11/2026: 01 hóa đơn GTGT gồm 02 dòng) — 13 điều.
 // Cấu trúc: { title, items } — item { text, sub } là khoản đánh số tự động (Điều.Khoản), sub giữ nguyên
 // ký hiệu đầu dòng của file mẫu ("- ", "a) "...); item { plain } là đoạn văn không đánh số.
 
 export const HDNT_VCM_ARTICLES = [
   { title: "ĐỐI TƯỢNG VÀ PHẠM VI", items: [
-    { text: "Bên A thuê Bên B cung cấp dịch vụ vận chuyển quốc tế và dịch vụ logistics trong nước, bao gồm: giao nhận, vận chuyển, lưu kho, lưu bãi, các thủ tục giấy tờ khác và hỗ trợ thực hiện thủ tục hải quan đối với các lô hàng theo yêu cầu của Bên A, được thể hiện cụ thể tại từng Đơn đặt dịch vụ." },
+    { text: "Bên A thuê Bên B cung cấp dịch vụ vận chuyển bao gồm:", sub: [
+      "- Cước vận chuyển quốc tế;",
+      "- Dịch vụ logistics trong nước, bao gồm: giao nhận, vận chuyển, lưu kho, lưu bãi, các thủ tục giấy tờ khác và hỗ trợ thực hiện thủ tục hải quan đối với các lô hàng theo yêu cầu của Bên A, được thể hiện cụ thể tại từng Đơn đặt dịch vụ.",
+    ] },
     { text: "Bên A là bên đứng tên nhập khẩu, chịu hoàn toàn trách nhiệm trước cơ quan nhà nước có thẩm quyền về việc lựa chọn nhà cung cấp; giá trị hàng hóa; xuất xứ; và tính chính xác, trung thực, hợp pháp của toàn bộ hồ sơ, chứng từ và nội dung khai báo hải quan, cũng như các nghĩa vụ thuế, phí và các nghĩa vụ tài chính khác theo quy định pháp luật." },
     { text: "Bên B không tham gia, không chịu trách nhiệm và không có nghĩa vụ liên quan đến giao dịch mua bán hàng hóa, hợp đồng ngoại thương, phương thức thanh toán và các thỏa thuận thương mại giữa Bên A và nhà cung cấp của Bên A." },
     { text: "Trường hợp cơ quan Hải quan hoặc cơ quan có thẩm quyền bác bỏ trị giá khai báo hoặc xử phạt vi phạm hành chính do sai lệch thông tin, hồ sơ, chứng từ hoặc nội dung khai báo, Bên A chịu toàn bộ trách nhiệm pháp lý, bao gồm nhưng không giới hạn: thuế truy thu, tiền phạt, tiền chậm nộp và mọi chi phí phát sinh có liên quan; kể cả trong trường hợp Bên B thực hiện khai báo trên cơ sở thông tin, chứng từ do Bên A cung cấp." },
@@ -16,7 +19,7 @@ export const HDNT_VCM_ARTICLES = [
     { text: "Phí dịch vụ:", sub: [
       "- Bên A thuê dịch vụ và Bên B cung cấp dịch vụ theo Hợp đồng này. Phí dịch vụ được Các Bên thỏa thuận cụ thể tại Đơn đặt dịch vụ do Bên A gửi cho Bên B thông qua fax, email hoặc các phương thức điện tử khác.",
       "- Đơn đặt dịch vụ được coi là có hiệu lực khi Bên B xác nhận chấp thuận thông qua email, tin nhắn hoặc hình thức điện tử tương đương. Trường hợp trong vòng 02 (hai) ngày làm việc kể từ ngày Bên B nhận được Đơn đặt dịch vụ gửi đến đúng địa chỉ email/fax được chỉ định tại Hợp đồng mà không có ý kiến phản hồi bằng văn bản thì được hiểu là Bên B đã chấp thuận toàn bộ nội dung của Đơn đặt dịch vụ đó. Email/fax gửi ngoài giờ làm việc được xem là nhận vào ngày làm việc tiếp theo.",
-      "Giá trị dịch vụ được tạm tính theo từng Đơn đặt dịch vụ tại mỗi lần phát sinh. Trong quá trình thực hiện, nếu có phát sinh tăng hoặc giảm giá trị dịch vụ, hai Bên lập biên bản bàn giao, nghiệm thu và quyết toán làm căn cứ xác định giá trị dịch vụ thực tế. Bên B lập 02 (hai) hóa đơn GTGT gồm: hóa đơn cước vận chuyển quốc tế và hóa đơn dịch vụ logistics trong nước, theo quy định tại khoản 2.4 Điều này.",
+      "Giá trị dịch vụ được tạm tính theo từng Đơn đặt dịch vụ tại mỗi lần phát sinh. Trong quá trình thực hiện, nếu có phát sinh tăng hoặc giảm giá trị dịch vụ, hai Bên lập biên bản bàn giao, nghiệm thu và quyết toán làm căn cứ xác định giá trị dịch vụ thực tế. Bên B lập 01 (một) hóa đơn GTGT cho mỗi lô hàng, gồm 02 (hai) dòng: cước vận chuyển quốc tế và phí dịch vụ logistics trong nước, theo quy định tại khoản 2.4 Điều này.",
     ] },
     { text: "Phương thức thanh toán:", sub: [
       "- Hình thức thanh toán: Bên A thanh toán cho Bên B bằng hình thức chuyển khoản với giá trị thanh toán bằng 100% giá trị dịch vụ thực tế vào tài khoản do Bên B chỉ định.",
@@ -27,10 +30,10 @@ export const HDNT_VCM_ARTICLES = [
       "Việc nghiệm thu, quyết toán giá trị dịch vụ thực tế được thực hiện sau đó và làm căn cứ để Bên B lập hóa đơn GTGT theo quy định tại khoản 2.4 Điều này.",
     ] },
     { text: "Hóa đơn GTGT:", sub: [
-      "Đối với mỗi lô hàng, Bên B lập 02 (hai) hóa đơn GTGT như sau:",
-      "a) Hóa đơn cước vận chuyển quốc tế: Cước vận chuyển hàng hóa từ địa điểm nhận hàng tại nước ngoài đến cửa khẩu nhập khẩu đầu tiên tại Việt Nam, theo giá cước thỏa thuận tại Đơn đặt dịch vụ.",
-      "b) Hóa đơn dịch vụ logistics trong nước: Phí các dịch vụ từ cửa khẩu nhập khẩu đầu tiên đến địa điểm giao hàng theo thỏa thuận của Các Bên, bao gồm hỗ trợ thủ tục hải quan, kiểm đếm, đóng gói, bốc xếp, nâng hạ, kho bãi và vận chuyển nội địa.",
-      "Hóa đơn cước vận chuyển quốc tế được Bên B xuất cho Bên A khi hàng hóa đến cửa khẩu nhập khẩu đầu tiên, trước thời điểm Bên A khai báo hải quan. Hóa đơn dịch vụ logistics trong nước được xuất theo giá trị quyết toán thực tế tại biên bản bàn giao, nghiệm thu và quyết toán.",
+      "Đối với mỗi lô hàng, Bên B lập 01 (một) hóa đơn GTGT gồm 02 (hai) dòng như sau:",
+      "a) Dòng 1 – Cước vận chuyển quốc tế: Cước vận chuyển hàng hóa từ địa điểm nhận hàng tại nước ngoài đến cửa khẩu nhập khẩu đầu tiên tại Việt Nam, theo giá cước thỏa thuận tại Đơn đặt dịch vụ. Thuế GTGT: 0%",
+      "b) Dòng 2 – Phí dịch vụ logistics trong nước: Phí các dịch vụ từ cửa khẩu nhập khẩu đầu tiên đến địa điểm giao hàng theo thỏa thuận của Các Bên, bao gồm hỗ trợ thủ tục hải quan, kiểm đếm, đóng gói, bốc xếp, nâng hạ, kho bãi và vận chuyển nội địa. Thuế GTGT: 8% (hoặc theo thuế suất hiện hành của nhà nước)",
+      "Khi hàng hóa đến cửa khẩu nhập khẩu đầu tiên, Bên B gửi cho Bên A Thông báo cước vận chuyển quốc tế (Debit note) để Bên A khai báo trên tờ khai hải quan làm căn cứ tính thuế (trước thời điểm Bên A khai báo hải quan). Thông báo cước không có giá trị như hóa đơn. Tại thời điểm giao hàng, Các Bên ký biên bản bàn giao, nghiệm thu và quyết toán giá trị thực tế; Bên B xuất 01 (một) hóa đơn GTGT gồm cước vận chuyển quốc tế và phí dịch vụ logistics trong nước theo giá trị quyết toán thực tế tại biên bản này.",
     ] },
   ] },
   { title: "CUNG CẤP THÔNG TIN HÀNG HÓA", items: [

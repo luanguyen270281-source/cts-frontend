@@ -1,7 +1,7 @@
 // File: src/previews/PLVCMPreview.jsx
-// Phụ Lục Hợp Đồng — khối "Hợp đồng vận chuyển (Mới)", dựng theo mẫu "VC-Phụ lục HDNT T11.26 (2 hoá đơn)".
+// Phụ Lục Hợp Đồng — khối "Hợp đồng vận chuyển (Mới)", dựng theo mẫu "VC-Phụ lục HDNT T11.26".
 // Dùng khi khách KHÔNG làm mới hợp đồng: phụ lục kèm theo HĐ Nguyên Tắc vận chuyển CŨ (HDNT_VC),
-// sửa phạm vi dịch vụ + tách 02 hóa đơn GTGT. Bên A / Bên B lấy từ HĐNT cũ đó.
+// sửa phạm vi dịch vụ + xuất 01 hóa đơn GTGT gồm 02 dòng. Bên A / Bên B lấy từ HĐNT cũ đó.
 import { SignatureBlock } from './SignatureBlock';
 import { PartyBlockVCM } from './PartyBlockVCM';
 
@@ -41,17 +41,17 @@ export const PLVCMPreview = ({ c, seller, customer }) => {
       <p className="mb-3 text-sm" style={justify}>Các Bên thống nhất ký Phụ lục hợp đồng này để sửa đổi, bổ sung một số nội dung của Hợp đồng như sau:</p>
 
       <div className="mb-3 text-sm">
-        <div className="font-bold">Điều 1. Tách phạm vi dịch vụ</div>
+        <div className="font-bold">Điều 1. Phạm vi dịch vụ</div>
         <div style={justify}>Dịch vụ Bên B cung cấp cho Bên A theo khoản 1.5 Điều 1 Hợp đồng gồm: (i) vận chuyển quốc tế từ địa điểm nhận hàng tại nước ngoài đến cửa khẩu nhập khẩu đầu tiên tại Việt Nam; và (ii) dịch vụ logistics trong nước từ cửa khẩu nhập khẩu đầu tiên đến địa điểm giao hàng theo thỏa thuận của Các Bên (kho của Bên B hoặc kho của Bên A), gồm hỗ trợ thủ tục hải quan, kiểm đếm, đóng gói, bốc xếp, nâng hạ, kho bãi và vận chuyển nội địa.</div>
       </div>
 
       <div className="mb-3 text-sm">
         <div className="font-bold">Điều 2. Sửa đổi phương thức xuất hóa đơn GTGT</div>
         <div style={justify}>Nội dung “Bên B lập hóa đơn GTGT theo giá trị quyết toán thực tế” tại khoản 2.1 Điều 2 Hợp đồng được sửa đổi như sau:</div>
-        <div style={justify}>Đối với mỗi lô hàng, Bên B lập 02 (hai) hóa đơn GTGT như sau:</div>
-        <div style={justify}>a) Hóa đơn cước vận chuyển quốc tế: Cước vận chuyển hàng hóa từ địa điểm nhận hàng tại nước ngoài đến cửa khẩu nhập khẩu đầu tiên tại Việt Nam, theo giá cước thỏa thuận tại Đơn đặt dịch vụ.</div>
-        <div style={justify}>b) Hóa đơn dịch vụ logistics trong nước: Phí các dịch vụ quy định tại điểm (ii) Điều 1 Phụ lục này.</div>
-        <div style={justify}>Hóa đơn cước vận chuyển quốc tế được Bên B xuất cho Bên A khi hàng hóa đến cửa khẩu nhập khẩu đầu tiên, trước thời điểm Bên A khai báo hải quan. Hóa đơn dịch vụ logistics trong nước được xuất theo giá trị quyết toán thực tế tại biên bản bàn giao, nghiệm thu và quyết toán. Phương thức và thời hạn thanh toán giữ nguyên theo Hợp đồng.</div>
+        <div style={justify}>Đối với mỗi lô hàng, Bên B lập 01 (một) hóa đơn GTGT gồm 02 (hai) dòng như sau:</div>
+        <div style={justify}>a) Dòng 1 – Cước vận chuyển quốc tế: Cước vận chuyển hàng hóa từ địa điểm nhận hàng tại nước ngoài đến cửa khẩu nhập khẩu đầu tiên tại Việt Nam, theo giá cước thỏa thuận tại Đơn đặt dịch vụ. Thuế suất GTGT: 0%.</div>
+        <div style={justify}>b) Dòng 2 – Phí dịch vụ logistics trong nước: Phí các dịch vụ quy định tại điểm (ii) Điều 1 Phụ lục này. Thuế suất GTGT: 8% (hoặc theo thuế suất hiện hành tại thời điểm xuất hóa đơn).</div>
+        <div style={justify}>Khi hàng hóa đến cửa khẩu nhập khẩu đầu tiên, Bên B gửi cho Bên A Thông báo cước vận chuyển quốc tế (Debit note) để Bên A khai báo trên tờ khai hải quan, trước thời điểm Bên A khai báo hải quan. Thông báo cước không có giá trị như hóa đơn. Tại thời điểm giao hàng, hai Bên ký biên bản bàn giao, nghiệm thu và quyết toán giá trị thực tế; Bên B xuất 01 (một) hóa đơn GTGT gồm cước vận chuyển quốc tế và phí dịch vụ logistics trong nước theo giá trị quyết toán thực tế tại biên bản này. Phương thức và thời hạn thanh toán giữ nguyên theo Hợp đồng.</div>
       </div>
 
       <div className="mb-3 text-sm">

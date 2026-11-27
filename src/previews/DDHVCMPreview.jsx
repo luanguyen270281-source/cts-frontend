@@ -1,6 +1,6 @@
 // File: src/previews/DDHVCMPreview.jsx
-// Đơn Đặt Dịch Vụ — khối "Hợp đồng vận chuyển (Mới)", dựng theo mẫu "VC. Đơn đặt hàng T11.26 (2 hoá đơn)".
-// Phí tách 2 hóa đơn: (1) Cước vận chuyển quốc tế, (2) Phí dịch vụ logistics trong nước.
+// Đơn Đặt Dịch Vụ — khối "Hợp đồng vận chuyển (Mới)", dựng theo mẫu "VC. Đơn đặt hàng T11.26".
+// Phí gồm 2 dòng trên 01 hóa đơn GTGT: (1) Cước vận chuyển quốc tế, (2) Phí dịch vụ logistics trong nước.
 import { SignatureBlock } from './SignatureBlock';
 import { fmtDate } from '../helpers';
 import { TwoInvoiceFeeTable } from './TwoInvoiceFeeTable';
@@ -51,7 +51,7 @@ export const DDHVCMPreview = ({ c, seller, customer, onChangePaymentTerms }) => 
         <div className="mb-2" style={justify}>(2) Dịch vụ logistics trong nước: Từ cửa khẩu nhập khẩu đầu tiên đến địa điểm giao hàng, gồm hỗ trợ thủ tục hải quan, kiểm đếm, đóng gói, bốc xếp, nâng hạ, kho bãi, vận chuyển nội địa và các chi phí khác (nếu có); không bao gồm phí lưu kho, lưu xe do lỗi của Bên A trong việc nhận hàng hoặc chi phí kiểm hóa (nếu có).</div>
         <div className="font-semibold mb-1">Phí dịch vụ tạm tính:</div>
         <TwoInvoiceFeeTable goods={c.goods} tamTinh />
-        <div style={justify}>Giá trên là giá trị tạm tính. Trong quá trình triển khai nếu có phát sinh tăng hay giảm giá trị theo đơn đặt dịch vụ này thì Bên B thông báo cho Bên A qua email, tin nhắn, điện thoại. Sau khi nhận được thông báo, Bên A được xem đã đồng ý với nội dung điều chỉnh của Bên B trừ khi có phản hồi bằng văn bản và/hoặc (email, Zalo) trong 02 ngày làm việc. Tại thời điểm giao hàng, hai bên ký biên bản bàn giao, nghiệm thu và quyết toán giá trị thực tế. Bên B lập 02 hóa đơn GTGT (Hóa đơn 1 và Hóa đơn 2 nêu trên): Hóa đơn 1 được xuất khi hàng hóa đến cửa khẩu nhập khẩu đầu tiên, trước thời điểm Bên A khai báo hải quan; Hóa đơn 2 được xuất theo giá trị quyết toán thực tế.</div>
+        <div style={justify}>Giá trên là giá trị tạm tính. Trong quá trình triển khai nếu có phát sinh tăng hay giảm giá trị theo đơn đặt dịch vụ này thì Bên B thông báo cho Bên A qua email, tin nhắn, điện thoại. Sau khi nhận được thông báo, Bên A được xem đã đồng ý với nội dung điều chỉnh của Bên B trừ khi có phản hồi bằng văn bản và/hoặc (email, Zalo) trong 02 ngày làm việc. Tại thời điểm giao hàng, hai bên ký biên bản bàn giao, nghiệm thu và quyết toán giá trị thực tế. Bên B lập hóa đơn GTGT làm cơ sở thanh toán thực tế.</div>
       </div>
 
       <div className="mb-3 text-sm">

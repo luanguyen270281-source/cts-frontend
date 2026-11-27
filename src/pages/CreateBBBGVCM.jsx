@@ -22,7 +22,7 @@ export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, i
   const [customerId, setCustomerId] = useState(editData?.customerId || '');
   const [stt, setStt] = useState(editData?.stt || '');
   const [date, setDate] = useState(editData?.date || new Date().toISOString().slice(0, 10));
-  // 2 hóa đơn: [0] Cước vận chuyển quốc tế (mặc định VAT 0%), [1] Phí dịch vụ logistics trong nước (mặc định VAT 8%)
+  // 1 hóa đơn GTGT gồm 2 dòng: [0] Cước vận chuyển quốc tế (mặc định VAT 0%), [1] Phí dịch vụ logistics trong nước (mặc định VAT 8%)
   const [fee1, setFee1] = useState(editData?.goods?.[0]?.donGia ?? '');
   const [vat1, setVat1] = useState(editData?.goods?.[0]?.vatRate ?? 0);
   const [fee2, setFee2] = useState(editData?.goods?.[1]?.donGia ?? '');
@@ -134,7 +134,7 @@ export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, i
     if (!customerId) return alert('Vui lòng chọn khách hàng');
     if (!stt.trim()) return alert('Vui lòng nhập STT (số thứ tự)');
     if (!contractId.trim()) return alert('Số hợp đồng không được để trống');
-    if (f1 + f2 <= 0) return alert('Vui lòng nhập giá trị quyết toán Cước vận chuyển quốc tế (Hóa đơn 1) và/hoặc Phí dịch vụ logistics trong nước (Hóa đơn 2)');
+    if (f1 + f2 <= 0) return alert('Vui lòng nhập giá trị quyết toán Cước vận chuyển quốc tế và/hoặc Phí dịch vụ logistics trong nước');
     setSaving(true);
     try {
       if (!isEdit || contractId !== editData.contractId) {
@@ -219,7 +219,7 @@ export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, i
             ? <>Phụ lục <strong>{basisRefs.relatedContracts.pl_vcm}</strong> kèm HĐNT cũ <strong>{basisRefs.relatedContracts.hdnt_vc || '…'}</strong></>
             : <>HĐNT <strong>{basisRefs.relatedContracts.hdnt_vcm}</strong></>}</Alert>
         )}
-        {customerId && sellerId && ddhVcId && <Alert type="info">🔗 Đã gắn Đơn Đặt Dịch Vụ <strong>{ddhVcId}</strong> — 2 khoản phí (Hóa đơn 1 + Hóa đơn 2) và căn cứ hợp đồng tự động lấy từ đơn này (có thể chỉnh sửa bên dưới).</Alert>}
+        {customerId && sellerId && ddhVcId && <Alert type="info">🔗 Đã gắn Đơn Đặt Dịch Vụ <strong>{ddhVcId}</strong> — 2 khoản phí (Cước vận chuyển quốc tế + Phí logistics trong nước) và căn cứ hợp đồng tự động lấy từ đơn này (có thể chỉnh sửa bên dưới).</Alert>}
         {customerId && sellerId && stt && (
           <ContractIdPreview
             id={contractId}

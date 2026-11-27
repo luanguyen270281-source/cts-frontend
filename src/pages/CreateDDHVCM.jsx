@@ -22,7 +22,7 @@ export const CreateDDHVCM = ({ sellers, customers, onSave, setPage, editData, is
   const [customerId, setCustomerId] = useState(editData?.customerId || '');
   const [stt, setStt] = useState(editData?.stt || '');
   const [date, setDate] = useState(editData?.date || new Date().toISOString().slice(0, 10));
-  // 2 hóa đơn: [0] Cước vận chuyển quốc tế (mặc định VAT 0%), [1] Phí dịch vụ logistics trong nước (mặc định VAT 8%)
+  // 1 hóa đơn GTGT gồm 2 dòng: [0] Cước vận chuyển quốc tế (mặc định VAT 0%), [1] Phí dịch vụ logistics trong nước (mặc định VAT 8%)
   const [fee1, setFee1] = useState(editData?.goods?.[0]?.donGia ?? '');
   const [vat1, setVat1] = useState(editData?.goods?.[0]?.vatRate ?? 0);
   const [fee2, setFee2] = useState(editData?.goods?.[1]?.donGia ?? '');
@@ -95,7 +95,7 @@ export const CreateDDHVCM = ({ sellers, customers, onSave, setPage, editData, is
     if (!customerId) return alert('Vui lòng chọn khách hàng');
     if (!stt.trim()) return alert('Vui lòng nhập STT (số thứ tự)');
     if (!contractId.trim()) return alert('Số hợp đồng không được để trống');
-    if (f1 + f2 <= 0) return alert('Vui lòng nhập Cước vận chuyển quốc tế (Hóa đơn 1) và/hoặc Phí dịch vụ logistics trong nước (Hóa đơn 2)');
+    if (f1 + f2 <= 0) return alert('Vui lòng nhập Cước vận chuyển quốc tế và/hoặc Phí dịch vụ logistics trong nước');
     setSaving(true);
     try {
       if (!isEdit || contractId !== editData.contractId) {
