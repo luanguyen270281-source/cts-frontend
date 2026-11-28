@@ -4,16 +4,9 @@
 // customer_id gốc), giá trị của option nhánh có hậu tố riêng để không trùng key với option gốc.
 const BRANCH_VALUE_SEP = '::branch::';
 
-// Sắp xếp: khách hàng tạo GẦN NHẤT lên trên (theo created_at). Không dựa vào thứ tự Object.entries vì
-// JS luôn đẩy các mã toàn chữ số (1, 2, 19011...) lên đầu. Khách chưa có ngày tạo xuống cuối, cùng ngày thì theo mã.
 export function buildCustomerOptions(customers) {
   const opts = [];
-  const entries = Object.entries(customers).sort(([idA, a], [idB, b]) => {
-    const ta = a._createdAt || '', tb = b._createdAt || '';
-    if (ta !== tb) return ta < tb ? 1 : -1;
-    return idA.localeCompare(idB, undefined, { numeric: true });
-  });
-  entries.forEach(([id, c]) => {
+  Object.entries(customers).forEach(([id, c]) => {
     opts.push({ value: id, label: `${id} — ${c.companyName}` });
     (c.branches || []).forEach((b, i) => {
       const label = b.companyName || b.taxCode;
