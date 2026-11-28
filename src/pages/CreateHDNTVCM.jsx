@@ -10,6 +10,7 @@ import { HDNTVCMPreview } from '../previews/HDNTVCMPreview';
 import { buildContractId } from '../helpers';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue, findBranchIndexForSnapshot } from '../utils/customerOptions';
 import { api } from '../lib/api';
+import { buildSellerOptions } from '../utils/sellerOptions';
 
 export const CreateHDNTVCM = ({ sellers, customers, onSave, setPage, editData, isAdmin = false, saleProfiles = [] }) => {
   const isEdit = !!editData;
@@ -107,7 +108,7 @@ export const CreateHDNTVCM = ({ sellers, customers, onSave, setPage, editData, i
                 label="Bên Cung Cấp Dịch Vụ (Công ty)" required
                 value={sellerId} onChange={setSellerId}
                 placeholder="-- Chọn công ty bên bán --"
-                options={Object.entries(sellers).map(([id, s]) => ({ value: id, label: `${s.shortName ? `[${s.shortName}] ` : ''}${s.companyName}` }))}
+                options={buildSellerOptions(sellers)}
               />
               {sellerId && <PartyInfoCard title="Thông tin Bên Cung Cấp Dịch Vụ (tự điền)" p={seller} extra={seller.shortName ? <span className="text-gray-400 font-normal"> • Viết tắt: {seller.shortName}</span> : null} />}
             </div>

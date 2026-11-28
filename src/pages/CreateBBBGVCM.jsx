@@ -13,6 +13,7 @@ import { buildContractId } from '../helpers';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue, findBranchIndexForSnapshot } from '../utils/customerOptions';
 import { api } from '../lib/api';
 import { loadBasisOptions, resolveBasis, basisValueFromRefs, parseBasisValue, pickBasisRefs, basisLabel } from '../utils/vcmBasis';
+import { buildSellerOptions } from '../utils/sellerOptions';
 
 export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, isAdmin = false, saleProfiles = [] }) => {
   const isEdit = !!editData;
@@ -170,7 +171,7 @@ export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, i
             label="Công ty bên bán (Bên Cung Cấp Dịch Vụ)" required
             value={sellerId} onChange={(v) => { pairTouched.current = true; setSellerId(v); }}
             placeholder="-- Chọn bên bán --"
-            options={Object.entries(sellers).map(([id, s]) => ({ value: id, label: `${s.shortName ? `[${s.shortName}] ` : ''}${s.companyName}` }))}
+            options={buildSellerOptions(sellers)}
           />
         </div>
 

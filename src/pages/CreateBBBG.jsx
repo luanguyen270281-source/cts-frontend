@@ -14,6 +14,7 @@ import { buildContractId, resolveSaleCode } from '../helpers';
 import { api } from '../lib/api';
 import { pdfFirstPageToImage } from '../lib/pdfToImage';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue } from '../utils/customerOptions';
+import { buildSellerOptions } from '../utils/sellerOptions';
 
 export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAdmin = false, profile = null, saleProfiles = [], onCreateCustomer, onUpdateSeller }) => {
   const [editingCustomer, setEditingCustomer] = useState(false);
@@ -288,7 +289,7 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
             label="Công ty bên bán" required
             value={sellerId} onChange={(id) => { setSellerId(id); setSellerOverride(null); }}
             placeholder="-- Chọn bên bán --"
-            options={Object.entries(sellers).map(([id, s]) => ({ value: id, label: `${s.shortName ? `[${s.shortName}] ` : ''}${s.companyName}` }))}
+            options={buildSellerOptions(sellers)}
           />
         </div>
 

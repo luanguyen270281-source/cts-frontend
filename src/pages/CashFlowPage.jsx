@@ -8,6 +8,7 @@ import { buildCustomerOptions, resolveCustomerId, parseCustomerOptionValue, enco
 import { PaymentRequestPrint } from './PaymentRequestPrint';
 import { siblingBatchIds } from '../utils/paymentRequestGroup';
 import { api } from '../lib/api';
+import { buildSellerOptions } from '../utils/sellerOptions';
 
 const num = (v) => Number(v) || 0;
 const EMPTY_SET = new Set();
@@ -556,7 +557,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
   }
 
   const customerOptions = buildCustomerOptions(customers);
-  const sellerOptions = Object.entries(sellers).map(([id, s]) => ({ value: id, label: s.shortName ? `[${s.shortName}] ${s.companyName}` : s.companyName }));
+  const sellerOptions = buildSellerOptions(sellers);
   const saleInfoByUuid = Object.fromEntries(saleProfiles.map(p => [p.uuid, { code: p.ma_sale, name: p.name }]));
   const customerFilterOptions = Object.entries(customers).map(([id, c]) => ({ value: id, label: `${id} — ${c.companyName}` }));
 

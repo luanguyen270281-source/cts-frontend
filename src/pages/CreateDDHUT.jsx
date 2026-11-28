@@ -12,6 +12,7 @@ import { DDHUTPreview, DEFAULT_PAYMENT_TERMS_DDH_UT } from '../previews/DDHUTPre
 import { buildContractId, calcUSDTotal, fmtNum } from '../helpers';
 import { api } from '../lib/api';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue } from '../utils/customerOptions';
+import { buildSellerOptions } from '../utils/sellerOptions';
 
 export const CreateDDHUT = ({ sellers, customers, onSave, setPage, editData, isAdmin = false, saleProfiles = [] }) => {
   const isEdit = !!editData;
@@ -164,7 +165,7 @@ export const CreateDDHUT = ({ sellers, customers, onSave, setPage, editData, isA
             label="Công ty bên bán (Bên Nhận Ủy Thác)" required
             value={sellerId} onChange={setSellerId}
             placeholder="-- Chọn bên bán --"
-            options={Object.entries(sellers).map(([id, s]) => ({ value: id, label: `${s.shortName ? `[${s.shortName}] ` : ''}${s.companyName}` }))}
+            options={buildSellerOptions(sellers)}
           />
         </div>
 

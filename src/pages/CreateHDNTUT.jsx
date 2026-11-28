@@ -10,6 +10,7 @@ import { HDNTUTPreview } from '../previews/HDNTUTPreview';
 import { buildContractId } from '../helpers';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue } from '../utils/customerOptions';
 import { api } from '../lib/api';
+import { buildSellerOptions } from '../utils/sellerOptions';
 
 export const CreateHDNTUT = ({ sellers, customers, onSave, setPage, editData, isAdmin = false, saleProfiles = [] }) => {
   const isEdit = !!editData;
@@ -106,7 +107,7 @@ export const CreateHDNTUT = ({ sellers, customers, onSave, setPage, editData, is
                 label="Bên Nhận Ủy Thác (Công ty)" required
                 value={sellerId} onChange={setSellerId}
                 placeholder="-- Chọn công ty bên bán --"
-                options={Object.entries(sellers).map(([id, s]) => ({ value: id, label: `${s.shortName ? `[${s.shortName}] ` : ''}${s.companyName}` }))}
+                options={buildSellerOptions(sellers)}
               />
               {sellerId && <PartyInfoCard title="Thông tin Bên Nhận Ủy Thác (tự điền)" p={seller} extra={seller.shortName ? <span className="text-gray-400 font-normal"> • Viết tắt: {seller.shortName}</span> : null} />}
             </div>

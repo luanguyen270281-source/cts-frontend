@@ -5,6 +5,7 @@ import { fmtNum, numberToWords, formatThousands } from '../helpers';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue } from '../utils/customerOptions';
 import { SearchableSelect } from '../components/SearchableSelect';
 import { api } from '../lib/api';
+import { buildSellerOptions } from '../utils/sellerOptions';
 
 const PRINT_STYLE = `
   @page { size: A4 portrait; margin: 12mm 15mm 12mm 25mm; }
@@ -356,7 +357,7 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
   };
 
   const customerOptions = buildCustomerOptions(customers);
-  const sellerOptions = Object.entries(sellers).map(([id, s]) => ({ value: id, label: s.shortName ? `[${s.shortName}] ${s.companyName}` : s.companyName }));
+  const sellerOptions = buildSellerOptions(sellers);
 
   return (
     <div>

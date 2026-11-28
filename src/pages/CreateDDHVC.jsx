@@ -11,6 +11,7 @@ import { DDHVCPreview, DEFAULT_PAYMENT_TERMS_DDH_VC } from '../previews/DDHVCPre
 import { buildContractId } from '../helpers';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue } from '../utils/customerOptions';
 import { api } from '../lib/api';
+import { buildSellerOptions } from '../utils/sellerOptions';
 
 export const CreateDDHVC = ({ sellers, customers, onSave, setPage, editData, isAdmin = false, saleProfiles = [] }) => {
   const isEdit = !!editData;
@@ -104,7 +105,7 @@ export const CreateDDHVC = ({ sellers, customers, onSave, setPage, editData, isA
             label="Công ty bên bán (Bên Nhận Dịch Vụ)" required
             value={sellerId} onChange={setSellerId}
             placeholder="-- Chọn bên bán --"
-            options={Object.entries(sellers).map(([id, s]) => ({ value: id, label: `${s.shortName ? `[${s.shortName}] ` : ''}${s.companyName}` }))}
+            options={buildSellerOptions(sellers)}
           />
         </div>
 
