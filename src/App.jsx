@@ -173,7 +173,7 @@ export default function App() {
           data.branches = data.branches.map(b => ({ ...b, id: b.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `b_${Date.now()}_${Math.random().toString(36).slice(2)}`) }));
           branchMigrations.push({ id: r.customer_id, dbId: r.id, maSale: r.ma_sale, data });
         }
-        customersMap[r.customer_id] = { ...data, _dbId: r.id, _maSale: r.ma_sale, _createdBy: r.created_by };
+        customersMap[r.customer_id] = { ...data, _dbId: r.id, _maSale: r.ma_sale, _createdBy: r.created_by, _createdAt: r.created_at };
       });
       setCustomers(customersMap);
 
@@ -435,7 +435,7 @@ export default function App() {
 
   // --- Customers ---
   const saveCustomer = async (id, data) => {
-    const { _dbId, _maSale, _createdBy, ...cleanData } = data;
+    const { _dbId, _maSale, _createdBy, _createdAt, ...cleanData } = data;
     // Ưu tiên mã Sale được gán trong form (ô "Mã Sale"); nếu để trống thì mặc định là người đang thao tác
     const maSale = cleanData.assignedSale?.code?.trim() || profile?.ma_sale;
     const row = await api.upsertCustomer({
@@ -444,7 +444,7 @@ export default function App() {
       data: cleanData,
       maSale,
     });
-    const updated = { ...customers, [id]: { ...cleanData, _dbId: row.id, _maSale: row.ma_sale, _createdBy: row.created_by } };
+    const updated = { ...customers, [id]: { ...cleanData, _dbId: row.id, _maSale: row.ma_sale, _createdBy: row.created_by, _createdAt: row.created_at } };
     setCustomers(updated);
   };
   const deleteCustomer = async (id) => {
@@ -470,7 +470,7 @@ export default function App() {
           data,
           maSale,
         });
-        updated[customerId] = { ...data, _dbId: row.id, _maSale: row.ma_sale, _createdBy: row.created_by };
+        updated[customerId] = { ...data, _dbId: row.id, _maSale: row.ma_sale, _createdBy: row.created_by, _createdAt: row.created_at };
         success++;
       } catch (e) {
         failed++;
