@@ -9,7 +9,7 @@ import { ContractIdPreview } from '../components/ContractIdPreview';
 import { TwoInvoiceFeeInputs } from '../components/TwoInvoiceFeeInputs';
 import { buildTwoInvoiceGoods } from '../previews/TwoInvoiceFeeTable';
 import { DDHVCMPreview, DEFAULT_PAYMENT_TERMS_DDH_VCM } from '../previews/DDHVCMPreview';
-import { buildContractId } from '../helpers';
+import { buildContractId, SHOW_PL_VCM } from '../helpers';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue, findBranchIndexForSnapshot } from '../utils/customerOptions';
 import { api } from '../lib/api';
 import { loadBasisOptions, resolveBasis, basisValueFromRefs, parseBasisValue, pickBasisRefs, basisLabel } from '../utils/vcmBasis';
@@ -65,7 +65,7 @@ export const CreateDDHVCM = ({ sellers, customers, onSave, setPage, editData, is
     if (!opt) { setBasisRefs({ relatedContracts: {}, relatedDates: {} }); return; }
     resolveBasis(opt)
       .then(r => { if (my === reqId.current) setBasisRefs(r); })
-      .catch(e => alert('Không tải được Phụ lục hợp đồng: ' + e.message));
+      .catch(e => alert('Không tải được căn cứ hợp đồng: ' + e.message));
   };
 
   // Tự chọn căn cứ mới nhất của cặp KH + Cty bán (ưu tiên HĐNT mới, không có thì Phụ lục). Khi SỬA: giữ
@@ -161,7 +161,7 @@ export const CreateDDHVCM = ({ sellers, customers, onSave, setPage, editData, is
             <input type="date" value={date} onChange={e => setDate(e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
           </div>
-          <Select label="Căn cứ HĐNT / Phụ lục" value={basis} onChange={applyBasis}>
+          <Select label={SHOW_PL_VCM ? 'Căn cứ HĐNT / Phụ lục' : 'Căn cứ HĐNT'} value={basis} onChange={applyBasis}>
             <option value="">-- Không gắn --</option>
             {matchingBasis.map(o => <option key={o.kind + o.contractId} value={`${o.kind}::${o.contractId}`}>{basisLabel(o)}</option>)}
             {/* Căn cứ đã lưu nhưng không còn trong danh sách (VD đã bị xóa) — vẫn hiện để không mất giá trị */}
@@ -174,10 +174,10 @@ export const CreateDDHVCM = ({ sellers, customers, onSave, setPage, editData, is
         )}
         {customerId && sellerId && (
           matchingBasis.length > 0
-            ? <Alert type="info">🔗 Cặp này có {matchingBasis.length} HĐNT mới / Phụ lục. {basisRefs.relatedContracts.pl_vcm
+            ? <Alert type="info">🔗 Cặp này có {matchingBasis.length} {SHOW_PL_VCM ? 'HĐNT mới / Phụ lục' : 'HĐNT mới'}. {SHOW_PL_VCM && basisRefs.relatedContracts.pl_vcm
                 ? <>Đang căn cứ: Phụ lục <strong>{basisRefs.relatedContracts.pl_vcm}</strong> kèm HĐNT cũ <strong>{basisRefs.relatedContracts.hdnt_vc || '…'}</strong></>
                 : basisRefs.relatedContracts.hdnt_vcm ? <>Đang căn cứ: HĐNT <strong>{basisRefs.relatedContracts.hdnt_vcm}</strong></> : 'Chưa chọn căn cứ.'}</Alert>
-            : <Alert type="warn">Cặp KH + Cty bán này chưa có HĐNT vận chuyển mới hoặc Phụ lục HĐ nào. Bạn có thể tạo trước, hoặc để trống.</Alert>
+            : <Alert type="warn">Cặp KH + Cty bán này chưa có HĐNT vận chuyển mới nào. Bạn có thể tạo trước, hoặc để trống.</Alert>
         )}
         {customerId && sellerId && stt && (
           <ContractIdPreview

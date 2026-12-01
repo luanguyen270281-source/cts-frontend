@@ -6,6 +6,7 @@
 //     (trường hợp khách KHÔNG làm mới hợp đồng, chỉ ký phụ lục sửa đổi cho HĐNT vận chuyển cũ)
 // relatedDates giữ ngày ký tương ứng để in "… số … ngày …".
 import { api } from '../lib/api';
+import { SHOW_PL_VCM } from '../helpers';
 
 const SEP = '::';
 export const basisValue = (kind, contractId) => (contractId ? `${kind}${SEP}${contractId}` : '');
@@ -31,7 +32,7 @@ export const pickBasisRefs = (rc = {}, rd = {}) => {
 export const loadBasisOptions = async () => {
   const [hdnts, pls] = await Promise.all([
     api.searchRelatedContracts('HDNT_VCM'),
-    api.searchRelatedContracts('PL_VCM'),
+    SHOW_PL_VCM ? api.searchRelatedContracts('PL_VCM') : Promise.resolve([]), // tắt phụ lục → chỉ HĐNT mới
   ]);
   const map = (kind) => (r) => ({ kind, id: r.id, contractId: r.contract_id, customerId: r.customer_id, sellerId: r.seller_id, date: r.date || '' });
   return [...hdnts.map(map('HDNT_VCM')), ...pls.map(map('PL_VCM'))]

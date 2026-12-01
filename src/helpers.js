@@ -131,6 +131,11 @@ export const CONTRACT_ABBR = {
   PL_VCM: 'PLHĐNT', // số phụ lục tự sinh riêng: <STT>/PLHĐNT-<số HĐNT cũ> (CreatePLVCM.jsx)
 };
 
+// Công tắc Phụ Lục HĐ (PL_VCM) của khối "Hợp đồng vận chuyển (Mới)". false = ẩn mọi thứ liên quan phụ lục
+// với người dùng (menu, nút tạo, trang danh sách/tạo/sửa, lựa chọn căn cứ, dòng "Phụ lục số…" trên bản in).
+// Phụ lục hiện làm tay ngoài hệ thống; code vẫn giữ nguyên — muốn bật lại chỉ cần đổi thành true.
+export const SHOW_PL_VCM = false;
+
 // Màu badge dùng chung cho mọi nơi hiển thị loại hợp đồng (Dashboard, danh sách, ContractViewer...)
 export const TYPE_COLOR = {
   HDNT: 'green', DDH: 'yellow', BBBG: 'purple',

@@ -1,4 +1,6 @@
 // File: src/components/Sidebar.jsx
+import { SHOW_PL_VCM } from '../helpers';
+
 const CATEGORY_STYLE = {
   mua_ban: 'border-pink-400',
   van_chuyen: 'border-sky-400',
@@ -69,16 +71,17 @@ export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, canManageUse
         { id: 'bbbg_vc', icon: '✅', label: 'Biên Bản BG', count: counts.BBBG_VC, color: 'bg-purple-500' },
       ],
     },
-    // Khối mới đang thử nghiệm — tạm thời CHỈ admin thấy (App.jsx cũng chặn các trang *_vcm với tài khoản khác)
-    ...(isAdmin ? [{
+    // Khối "Hợp đồng vận chuyển (Mới)" — mở cho mọi tài khoản (trước đây chỉ admin)
+    {
       key: 'van_chuyen_moi', header: '🚚 Hợp đồng vận chuyển ( Mới )',
       items: [
         { id: 'hdnt_vcm', icon: '📋', label: 'HĐ Nguyên Tắc', count: counts.HDNT_VCM, color: 'bg-green-500' },
-        { id: 'pl_vcm', icon: '📎', label: 'Phụ Lục Hợp Đồng', count: counts.PL_VCM, color: 'bg-blue-500' },
+        // Phụ Lục HĐ — ẩn/hiện theo công tắc SHOW_PL_VCM (helpers.js)
+        ...(SHOW_PL_VCM ? [{ id: 'pl_vcm', icon: '📎', label: 'Phụ Lục Hợp Đồng', count: counts.PL_VCM, color: 'bg-blue-500' }] : []),
         { id: 'ddh_vcm', icon: '📦', label: 'Đơn Đặt Dịch Vụ', count: counts.DDH_VCM, color: 'bg-yellow-500' },
         { id: 'bbbg_vcm', icon: '✅', label: 'Biên Bản BG', count: counts.BBBG_VCM, color: 'bg-purple-500' },
       ],
-    }] : []),
+    },
     {
       key: 'uy_thac', header: '🤝 Hợp đồng ủy thác',
       items: [

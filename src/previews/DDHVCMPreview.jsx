@@ -2,7 +2,7 @@
 // Đơn Đặt Dịch Vụ — khối "Hợp đồng vận chuyển (Mới)", dựng theo mẫu "VC. Đơn đặt hàng T11.26".
 // Phí gồm 2 dòng trên 01 hóa đơn GTGT: (1) Cước vận chuyển quốc tế, (2) Phí dịch vụ logistics trong nước.
 import { SignatureBlock } from './SignatureBlock';
-import { fmtDate } from '../helpers';
+import { fmtDate, SHOW_PL_VCM } from '../helpers';
 import { TwoInvoiceFeeTable } from './TwoInvoiceFeeTable';
 import { EditableClause } from './EditableClause';
 import { PartyBlockVCM } from './PartyBlockVCM';
@@ -41,7 +41,7 @@ export const DDHVCMPreview = ({ c, seller, customer, onChangePaymentTerms }) => 
       <PartyBlockVCM heading="BÊN CUNG CẤP DỊCH VỤ" side="BÊN B" p={ben_B} />
 
       <p className="mb-4 text-sm" style={justify}>
-        Căn cứ vào hợp đồng nguyên tắc dịch vụ số: <strong>{hdntNo || '…….'}</strong> {hdntDate ? fmtDate(hdntDate) : 'ngày ….. tháng ….. năm ……'}{rc.pl_vcm && <> và Phụ lục hợp đồng số: <strong>{rc.pl_vcm}</strong> {rd.pl_vcm ? fmtDate(rd.pl_vcm) : 'ngày ….. tháng ….. năm ……'}</>} ký giữa Quý công ty (Bên B) và chúng tôi (Bên A). Chúng tôi xin gửi Quý công ty đơn đặt dịch vụ logistics nhập khẩu với điều khoản sau:
+        Căn cứ vào hợp đồng nguyên tắc dịch vụ số: <strong>{hdntNo || '…….'}</strong> {hdntDate ? fmtDate(hdntDate) : 'ngày ….. tháng ….. năm ……'}{SHOW_PL_VCM && rc.pl_vcm && <> và Phụ lục hợp đồng số: <strong>{rc.pl_vcm}</strong> {rd.pl_vcm ? fmtDate(rd.pl_vcm) : 'ngày ….. tháng ….. năm ……'}</>} ký giữa Quý công ty (Bên B) và chúng tôi (Bên A). Chúng tôi xin gửi Quý công ty đơn đặt dịch vụ logistics nhập khẩu với điều khoản sau:
       </p>
 
       <div className="mb-3 text-sm">

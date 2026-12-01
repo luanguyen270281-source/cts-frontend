@@ -2,7 +2,7 @@
 // Biên Bản Bàn Giao — khối "Hợp đồng vận chuyển (Mới)", dựng theo mẫu "VC - BBBG T11.26".
 // Giá trị quyết toán gồm 2 dòng: (1) Cước vận chuyển quốc tế, (2) Phí dịch vụ logistics trong nước.
 import { SignatureBlock } from './SignatureBlock';
-import { fmtDate } from '../helpers';
+import { fmtDate, SHOW_PL_VCM } from '../helpers';
 import { TwoInvoiceFeeTable } from './TwoInvoiceFeeTable';
 import { PartyBlockVCM } from './PartyBlockVCM';
 import { basisHdnt } from '../utils/vcmBasis';
@@ -27,7 +27,7 @@ export const BBBGVCMPreview = ({ c, seller, customer }) => {
       <div className="text-sm mb-2">
         <div>Theo Hợp đồng nguyên tắc số: <strong>{hdnt.no || '………'}</strong> {signedOn(hdnt.date)};</div>
         {/* Dòng Phụ lục chỉ in khi biên bản căn cứ vào Phụ lục HĐ (khách giữ HĐNT cũ, không làm HĐ mới) */}
-        {rc.pl_vcm && <div>PLHĐNT số: <strong>{rc.pl_vcm}</strong> {signedOn(rd.pl_vcm)};</div>}
+        {SHOW_PL_VCM && rc.pl_vcm && <div>PLHĐNT số: <strong>{rc.pl_vcm}</strong> {signedOn(rd.pl_vcm)};</div>}
         <div>Và Đơn đặt dịch vụ số: <strong>{rc.ddh_vcm || '………………'}</strong> {signedOn(rd.ddh_vcm)}</div>
       </div>
 

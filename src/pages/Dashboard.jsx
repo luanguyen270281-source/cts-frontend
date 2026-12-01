@@ -1,13 +1,14 @@
 // File: src/pages/Dashboard.jsx
 import { Badge } from '../components/Badge';
-import { TYPE_COLOR } from '../helpers';
+import { TYPE_COLOR, SHOW_PL_VCM } from '../helpers';
 
 // stats đến từ RPC contracts_dashboard_stats() (App.jsx) — 9 số đếm + 8 hợp đồng gần nhất, 1 lần gọi
 // nhẹ duy nhất, không còn cần tải toàn bộ hợp đồng vào bộ nhớ chỉ để đếm/hiện vài dòng gần đây.
 export const Dashboard = ({ customers, stats, setPage, isAdmin = false }) => {
   const loaded = !!stats;
   const cv = (n) => (loaded ? n : '…');
-  const recent = stats?.recent || [];
+  // Tắt phụ lục (SHOW_PL_VCM = false) → không hiện phụ lục trong "hợp đồng gần nhất"
+  const recent = (stats?.recent || []).filter(c => SHOW_PL_VCM || c.type !== 'PL_VCM');
 
   const Stat = ({ label, value, color, sub }) => (
     <div className={`rounded-xl p-5 ${color}`}>
@@ -67,16 +68,16 @@ export const Dashboard = ({ customers, stats, setPage, isAdmin = false }) => {
         <QuickBtn color="bg-purple-600" icon="✅" title="Tạo BBBG vận chuyển" sub="Biên bản bàn giao" page="create-bbbg_vc" />
       </div>
 
-      {/* Khối vận chuyển (Mới) — tạm thời chỉ admin thấy */}
-      {isAdmin && <>
+      {/* Khối vận chuyển (Mới) — mở cho mọi tài khoản */}
+      <>
       <div className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">🚚 Tạo nhanh — Hợp đồng vận chuyển (Mới)</div>
-      <div className="grid grid-cols-4 gap-3 mb-5">
+      <div className={`grid ${SHOW_PL_VCM ? 'grid-cols-4' : 'grid-cols-3'} gap-3 mb-5`}>
         <QuickBtn color="bg-green-600" icon="📋" title="Tạo HĐNT vận chuyển (mới)" sub="Cung cấp dịch vụ Logistics" page="create-hdnt_vcm" />
-        <QuickBtn color="bg-blue-600" icon="📎" title="Tạo Phụ lục HĐ" sub="Kèm HĐNT vận chuyển cũ" page="create-pl_vcm" />
+        {SHOW_PL_VCM && <QuickBtn color="bg-blue-600" icon="📎" title="Tạo Phụ lục HĐ" sub="Kèm HĐNT vận chuyển cũ" page="create-pl_vcm" />}
         <QuickBtn color="bg-yellow-500" icon="📦" title="Tạo Đơn Đặt Dịch Vụ (mới)" sub="Phí dịch vụ trọn gói" page="create-ddh_vcm" />
         <QuickBtn color="bg-purple-600" icon="✅" title="Tạo BBBG vận chuyển (mới)" sub="Biên bản bàn giao" page="create-bbbg_vcm" />
       </div>
-      </>}
+      </>
 
       <div className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-2">🤝 Tạo nhanh — Hợp đồng ủy thác</div>
       <div className="grid grid-cols-3 gap-3 mb-6">

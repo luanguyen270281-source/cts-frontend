@@ -2,6 +2,7 @@
 import { useState, useEffect, lazy, Suspense } from 'react';
 import { supabase } from './lib/supabase';
 import { api } from './lib/api';
+import { SHOW_PL_VCM } from './helpers';
 import { Sidebar } from './components/Sidebar';
 import ErrorBoundary from './components/ErrorBoundary';
 import ErrorCard from './components/ErrorCard';
@@ -227,8 +228,7 @@ export default function App() {
     api.contractsDashboardStats()
       .then(setDashboardStats)
       .catch(e => console.error('Không tải được số đếm hợp đồng:', e.message));
-    if (!isAdminRole) return; // khối vận chuyển (Mới) tạm thời chỉ mở cho admin
-    const VCM_TYPES = ['HDNT_VCM', 'PL_VCM', 'DDH_VCM', 'BBBG_VCM'];
+    const VCM_TYPES = ['HDNT_VCM', ...(SHOW_PL_VCM ? ['PL_VCM'] : []), 'DDH_VCM', 'BBBG_VCM'];
     Promise.all(VCM_TYPES.map(t => api.listContractsPaged({ type: t, limit: 1 }).then(r => r.totalCount)))
       .then(counts => setVcmCounts(Object.fromEntries(VCM_TYPES.map((t, i) => [t, counts[i]]))))
       .catch(e => console.error('Không tải được số đếm hợp đồng vận chuyển (mới):', e.message));
@@ -647,8 +647,9 @@ export default function App() {
   const noSellers = Object.keys(sellers).length === 0;
 
   const renderPage = () => {
-    // Khối "Hợp đồng vận chuyển (Mới)" (mọi trang *_vcm: danh sách / tạo / sửa / phụ lục) tạm thời chỉ admin vào được
-    if (!isAdmin && /_vcm$/.test(page)) return <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} isAdmin={isAdmin} />;
+    // Khối "Hợp đồng vận chuyển (Mới)" đã mở cho mọi tài khoản (trước đây chỉ admin).
+    // Tắt phụ lục (SHOW_PL_VCM = false) → chặn trang danh sách / tạo / sửa phụ lục với mọi tài khoản
+    if (!SHOW_PL_VCM && /pl_vcm$/.test(page)) return <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} isAdmin={isAdmin} />;
     switch (page) {
       case 'dashboard': return <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} isAdmin={isAdmin} />;
       case 'settings':  return isAdmin ? (

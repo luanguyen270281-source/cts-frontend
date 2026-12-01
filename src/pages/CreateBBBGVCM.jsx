@@ -9,7 +9,7 @@ import { ContractIdPreview } from '../components/ContractIdPreview';
 import { TwoInvoiceFeeInputs } from '../components/TwoInvoiceFeeInputs';
 import { buildTwoInvoiceGoods } from '../previews/TwoInvoiceFeeTable';
 import { BBBGVCMPreview } from '../previews/BBBGVCMPreview';
-import { buildContractId } from '../helpers';
+import { buildContractId, SHOW_PL_VCM } from '../helpers';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue, findBranchIndexForSnapshot } from '../utils/customerOptions';
 import { api } from '../lib/api';
 import { loadBasisOptions, resolveBasis, basisValueFromRefs, parseBasisValue, pickBasisRefs, basisLabel } from '../utils/vcmBasis';
@@ -71,7 +71,7 @@ export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, i
     if (!opt) { setBasisRefs({ relatedContracts: {}, relatedDates: {} }); return; }
     resolveBasis(opt)
       .then(r => { if (my === reqId.current) setBasisRefs(r); })
-      .catch(e => alert('Không tải được Phụ lục hợp đồng: ' + e.message));
+      .catch(e => alert('Không tải được căn cứ hợp đồng: ' + e.message));
   };
 
   // Lấy 2 khoản phí + thuế suất từ Đơn đặt dịch vụ đã gắn (null = bỏ gắn → xóa trắng phí)
@@ -200,7 +200,7 @@ export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, i
             <input type="date" value={date} onChange={e => setDate(e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300" />
           </div>
-          <Select label="Căn cứ HĐNT / Phụ lục" value={basis} onChange={applyBasis}>
+          <Select label={SHOW_PL_VCM ? 'Căn cứ HĐNT / Phụ lục' : 'Căn cứ HĐNT'} value={basis} onChange={applyBasis}>
             <option value="">-- Không gắn --</option>
             {matchingBasis.map(o => <option key={o.kind + o.contractId} value={`${o.kind}::${o.contractId}`}>{basisLabel(o)}</option>)}
             {basis && !matchingBasis.some(o => `${o.kind}::${o.contractId}` === basis) && <option value={basis}>{parseBasisValue(basis).contractId}</option>}
@@ -215,8 +215,8 @@ export const CreateBBBGVCM = ({ sellers, customers, onSave, setPage, editData, i
         {Object.keys(sellers).length === 0 && (
           <Alert type="warn">Chưa có công ty bên bán. <button onClick={() => setPage('settings')} className="underline font-medium">Thêm ngay →</button></Alert>
         )}
-        {customerId && sellerId && (basisRefs.relatedContracts.pl_vcm || basisRefs.relatedContracts.hdnt_vcm) && (
-          <Alert type="info">📄 Căn cứ: {basisRefs.relatedContracts.pl_vcm
+        {customerId && sellerId && ((SHOW_PL_VCM && basisRefs.relatedContracts.pl_vcm) || basisRefs.relatedContracts.hdnt_vcm) && (
+          <Alert type="info">📄 Căn cứ: {SHOW_PL_VCM && basisRefs.relatedContracts.pl_vcm
             ? <>Phụ lục <strong>{basisRefs.relatedContracts.pl_vcm}</strong> kèm HĐNT cũ <strong>{basisRefs.relatedContracts.hdnt_vc || '…'}</strong></>
             : <>HĐNT <strong>{basisRefs.relatedContracts.hdnt_vcm}</strong></>}</Alert>
         )}
