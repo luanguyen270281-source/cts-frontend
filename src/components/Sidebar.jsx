@@ -4,17 +4,21 @@ import { SHOW_PL_VCM } from '../helpers';
 const CATEGORY_STYLE = {
   mua_ban: 'border-pink-400',
   van_chuyen: 'border-sky-400',
-  van_chuyen_moi: 'border-cyan-300',
+  van_chuyen_moi: 'border-orange-400',
   uy_thac: 'border-amber-400',
   thanh_toan: 'border-emerald-400',
   sales_contract: 'border-rose-400',
 };
 
-const NavBtn = ({ item, page, setPage, indent }) => {
+const NavBtn = ({ item, page, setPage, indent, onBright }) => {
   const active = page === item.id || page.startsWith(item.id + '-');
+  // onBright: nút nằm trong khối nền sáng (khối được làm nổi bật) → dùng màu hover/active hợp với nền đó
+  const stateCls = active
+    ? (onBright ? 'bg-blue-900/70 shadow-md' : 'bg-blue-600 shadow-md')
+    : (onBright ? 'hover:bg-white/20' : 'hover:bg-blue-700/50');
   return (
     <button onClick={() => setPage(item.id)}
-      className={`sidebar-btn w-full text-left ${indent ? 'pl-4' : 'px-3'} pr-2 py-2 rounded-lg flex items-center justify-between text-sm ${active ? 'bg-blue-600 shadow-md' : 'hover:bg-blue-700/50'}`}>
+      className={`sidebar-btn w-full text-left ${indent ? 'pl-4' : 'px-3'} pr-2 py-2 rounded-lg flex items-center justify-between text-sm ${onBright ? 'font-medium' : ''} ${stateCls}`}>
       <span className="flex items-center gap-1.5 truncate">
         <span className="text-[13px]">{item.icon}</span>{item.label}
       </span>
@@ -73,7 +77,7 @@ export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, canManageUse
     },
     // Khối "Hợp đồng vận chuyển (Mới)" — mở cho mọi tài khoản (trước đây chỉ admin)
     {
-      key: 'van_chuyen_moi', header: '🚚 Hợp đồng vận chuyển ( Mới )',
+      key: 'van_chuyen_moi', header: '🚚 Hợp đồng vận chuyển', badge: 'Mới', highlight: true,
       items: [
         { id: 'hdnt_vcm', icon: '📋', label: 'HĐ Nguyên Tắc', count: counts.HDNT_VCM, color: 'bg-green-500' },
         // Phụ Lục HĐ — ẩn/hiện theo công tắc SHOW_PL_VCM (helpers.js)
@@ -107,12 +111,24 @@ export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, canManageUse
         <div className="border-t border-blue-700/70 mb-3" />
 
         {groups.map(g => (
-          <div key={g.key} className={`mb-3 rounded-lg bg-white/5 border-l-[3px] ${CATEGORY_STYLE[g.key]} pl-2 pr-1.5 py-2`}>
-            <div className="px-1 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-blue-200/90">
-              {g.header}
+          <div key={g.key} className={`mb-3 rounded-lg border-l-[3px] ${CATEGORY_STYLE[g.key]} pl-2 pr-1.5 py-2 ${
+            g.highlight
+              ? 'bg-gradient-to-br from-orange-400/45 to-rose-400/20 ring-1 ring-orange-300/80 shadow-lg shadow-orange-500/30'
+              : 'bg-white/5'}`}>
+            <div className={`px-1 pb-1.5 text-[11px] uppercase tracking-wide flex items-center gap-1.5 ${
+              g.highlight ? 'font-extrabold text-white' : 'font-semibold text-blue-200/90'}`}>
+              <span>{g.header}</span>
+              {g.badge && (
+                <span className="relative inline-flex">
+                  <span className="absolute inset-0 rounded-full bg-red-500 opacity-60 animate-ping" />
+                  <span className="relative px-1.5 py-px rounded-full bg-red-600 text-white text-[10px] font-extrabold leading-tight shadow shadow-red-900/50">
+                    {g.badge}
+                  </span>
+                </span>
+              )}
             </div>
             <div className="space-y-0.5">
-              {g.items.map(item => <NavBtn key={item.id} item={item} page={page} setPage={setPage} indent />)}
+              {g.items.map(item => <NavBtn key={item.id} item={item} page={page} setPage={setPage} indent onBright={g.highlight} />)}
             </div>
           </div>
         ))}
