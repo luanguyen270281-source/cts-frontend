@@ -194,6 +194,12 @@ export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin
   const topThumbRef = useRef(null);
   const tableScrollRef = useRef(null);
   const tableElRef = useRef(null);
+  // Tiêu đề cột + thanh cuộn ngang trên dính ở mép trên màn hình khi cuộn trang xuống (sticky top-0).
+  // Không thể chỉ đặt sticky cho <thead> của bảng thật: bảng nằm trong div overflow-x-auto (để cuộn
+  // ngang) — div đó thành khung cuộn riêng nên sticky top chỉ tính trong nó (vốn không cuộn dọc),
+  // không bao giờ dính theo cửa sổ. Vì vậy tách <thead> ra 1 bảng riêng (cùng colgroup/độ rộng) đặt
+  // trong khối sticky, nằm NGOÀI div cuộn ngang; khi bảng thật cuộn ngang thì đồng bộ scrollLeft sang.
+  const headerScrollRef = useRef(null);
   const [tableRenderWidth, setTableRenderWidth] = useState(0);
   const [containerWidth, setContainerWidth] = useState(0);
 
@@ -225,6 +231,11 @@ export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin
     const track = topTrackRef.current;
     const thumb = topThumbRef.current;
     const table = tableScrollRef.current;
+    // Dòng tiêu đề nằm ở bảng riêng trong khối dính (xem headerScrollRef) — cuộn ngang theo bảng thật.
+    // Khung tiêu đề là overflow-hidden (không có scrollbar) nên ghi scrollLeft rất nhẹ, không bị giật
+    // như cách 2 thanh cuộn thật đã thử trước đây.
+    const head = headerScrollRef.current;
+    if (head && table && head.scrollLeft !== table.scrollLeft) head.scrollLeft = table.scrollLeft;
     if (!track || !thumb || !table) return;
     const maxThumbLeft = track.clientWidth - thumb.clientWidth;
     const maxScrollLeft = table.scrollWidth - table.clientWidth;
@@ -733,7 +744,12 @@ export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin
       {/* 1 khối card duy nhất (viền/bo góc/đổ bóng dùng chung) chứa: thanh cuộn ngang mảnh giả ở
           trên (không phải phần tử cuộn thật — xem giải thích ở khai báo topTrackRef phía trên) +
           phần bảng thật bên dưới — nhìn liền 1 khối, không tách rời. */}
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+      {/* Card KHÔNG dùng overflow-hidden — overflow (kể cả hidden) ở phần tử cha làm hỏng sticky của
+          khối tiêu đề bên dưới; bo góc thì để từng phần con tự bo (rounded-t-xl / rounded-b-xl). */}
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200">
+        {/* Khối dính mép trên màn hình khi cuộn trang: thanh cuộn ngang trên + dòng tiêu đề cột
+            (bảng riêng — xem giải thích ở khai báo headerScrollRef phía trên). */}
+        <div className="sticky top-0 z-30 bg-white rounded-t-xl overflow-hidden shadow-sm">
         {rows.length > 0 && needsHScroll && (
           <div
             ref={topTrackRef}
@@ -748,6 +764,46 @@ export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin
             />
           </div>
         )}
+        {!loading && rows.length > 0 && (
+          <div ref={headerScrollRef} className="overflow-hidden">
+            <table className="text-sm table-fixed" style={{ width: '100%', minWidth: COLS.reduce((s, c) => s + colWidths[c.key], 0) }}>
+              <colgroup>
+                {COLS.map(c => <col key={c.key} style={{ width: colWidths[c.key] }} />)}
+              </colgroup>
+              <thead><tr className="bg-gray-50 text-gray-500 text-xs uppercase">
+                {/* Mỗi ô tiêu đề (trừ cột không cho kéo) có 1 "tay kéo" ở mép phải:
+                    rê chuột để đổi độ rộng, nhấp đúp để trả về mặc định. */}
+                <ResizableTh col="sel"      className="text-center px-4 py-3"        colWidths={colWidths} onResize={startResize} onReset={resetColWidth} sticky left={frozenLeft.sel}>
+                  <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} className="cursor-pointer" />
+                </ResizableTh>
+                <ResizableTh col="stt"      className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth} sticky left={frozenLeft.stt}>STT</ResizableTh>
+                <ResizableTh col="invoice"  className="text-center px-5 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth} sticky left={frozenLeft.invoice} dividerRight={needsHScroll}>Số hóa đơn</ResizableTh>
+                <ResizableTh col="date"     className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày</ResizableTh>
+                <ResizableTh col="customer" className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Khách hàng</ResizableTh>
+                <ResizableTh col="seller"   className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Công ty bán</ResizableTh>
+                <ResizableTh col="sale"     className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Sale</ResizableTh>
+                <ResizableTh col="count"    className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Số mặt hàng</ResizableTh>
+                <ResizableTh col="total"    className="text-center px-5 py-3"         colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Tổng tiền</ResizableTh>
+                <ResizableTh col="note"     className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Tình trạng hóa đơn</ResizableTh>
+                <ResizableTh col="hdnt"     className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Số hợp đồng</ResizableTh>
+                <ResizableTh col="sale_sent"                 className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Sale gửi</ResizableTh>
+                <ResizableTh col="sale_sent_date"            className="text-center px-3 py-3"   colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày Sale gửi</ResizableTh>
+                <ResizableTh col="sale_contract_sent"        className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Hợp đồng nguyên tắc</ResizableTh>
+                <ResizableTh col="sale_contract_sent_date"   className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày gửi HĐNT</ResizableTh>
+                <ResizableTh col="hr_sent"                   className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Nhân sự gửi</ResizableTh>
+                <ResizableTh col="hr_sent_date"               className="text-center px-3 py-3"   colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày Nhân sự gửi</ResizableTh>
+                <ResizableTh col="accounting_received"       className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Kế toán nhận hồ sơ</ResizableTh>
+                <ResizableTh col="accounting_received_date"  className="text-center px-3 py-3"   colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày Kế toán nhận hồ sơ</ResizableTh>
+                <ResizableTh col="accounting_contract_received"       className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Kế toán nhận hợp đồng</ResizableTh>
+                <ResizableTh col="accounting_contract_received_date"  className="text-center px-3 py-3"   colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày Kế toán nhận hợp đồng</ResizableTh>
+                <ResizableTh col="deadline_days"              className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Hạn (số ngày)</ResizableTh>
+                <ResizableTh col="invoice_note" className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ghi chú hóa đơn</ResizableTh>
+                <ResizableTh col="action"   className="text-center px-5 py-3"                    colWidths={colWidths} onResize={startResize} onReset={resetColWidth}></ResizableTh>
+              </tr></thead>
+            </table>
+          </div>
+        )}
+        </div>
 
         {/* Bảng nhiều cột hơn bề ngang màn hình — overflow-x-auto cho cuộn ngang, kèm class
             "wide-table-scroll" (định nghĩa ở index.css) để thanh cuộn ngang hiện rõ ràng, không bị
@@ -755,7 +811,7 @@ export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin
         <div
           ref={tableScrollRef}
           onScroll={updateTopThumb}
-          className="wide-table-scroll overflow-x-auto"
+          className="wide-table-scroll overflow-x-auto rounded-b-xl"
         >
         {loading ? (
           // Đổi filter/trang/tìm kiếm lúc bảng đang có sẵn dữ liệu cũ cũng hiện y hệt lúc mới vào
@@ -774,36 +830,6 @@ export const InvoiceGoodsPage = ({ onBulkImport, onDelete, onDeleteMany, isAdmin
             <colgroup>
               {COLS.map(c => <col key={c.key} style={{ width: colWidths[c.key] }} />)}
             </colgroup>
-            <thead><tr className="bg-gray-50 text-gray-500 text-xs uppercase">
-              {/* Mỗi ô tiêu đề (trừ cột không cho kéo) có 1 "tay kéo" ở mép phải:
-                  rê chuột để đổi độ rộng, nhấp đúp để trả về mặc định. */}
-              <ResizableTh col="sel"      className="text-center px-4 py-3"        colWidths={colWidths} onResize={startResize} onReset={resetColWidth} sticky left={frozenLeft.sel}>
-                <input type="checkbox" checked={allVisibleSelected} onChange={toggleAllVisible} className="cursor-pointer" />
-              </ResizableTh>
-              <ResizableTh col="stt"      className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth} sticky left={frozenLeft.stt}>STT</ResizableTh>
-              <ResizableTh col="invoice"  className="text-center px-5 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth} sticky left={frozenLeft.invoice} dividerRight={needsHScroll}>Số hóa đơn</ResizableTh>
-              <ResizableTh col="date"     className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày</ResizableTh>
-              <ResizableTh col="customer" className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Khách hàng</ResizableTh>
-              <ResizableTh col="seller"   className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Công ty bán</ResizableTh>
-              <ResizableTh col="sale"     className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Sale</ResizableTh>
-              <ResizableTh col="count"    className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Số mặt hàng</ResizableTh>
-              <ResizableTh col="total"    className="text-center px-5 py-3"         colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Tổng tiền</ResizableTh>
-              <ResizableTh col="note"     className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Tình trạng hóa đơn</ResizableTh>
-              <ResizableTh col="hdnt"     className="text-center px-5 py-3"          colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Số hợp đồng</ResizableTh>
-              <ResizableTh col="sale_sent"                 className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Sale gửi</ResizableTh>
-              <ResizableTh col="sale_sent_date"            className="text-center px-3 py-3"   colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày Sale gửi</ResizableTh>
-              <ResizableTh col="sale_contract_sent"        className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Hợp đồng nguyên tắc</ResizableTh>
-              <ResizableTh col="sale_contract_sent_date"   className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày gửi HĐNT</ResizableTh>
-              <ResizableTh col="hr_sent"                   className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Nhân sự gửi</ResizableTh>
-              <ResizableTh col="hr_sent_date"               className="text-center px-3 py-3"   colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày Nhân sự gửi</ResizableTh>
-              <ResizableTh col="accounting_received"       className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Kế toán nhận hồ sơ</ResizableTh>
-              <ResizableTh col="accounting_received_date"  className="text-center px-3 py-3"   colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày Kế toán nhận hồ sơ</ResizableTh>
-              <ResizableTh col="accounting_contract_received"       className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Kế toán nhận hợp đồng</ResizableTh>
-              <ResizableTh col="accounting_contract_received_date"  className="text-center px-3 py-3"   colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ngày Kế toán nhận hợp đồng</ResizableTh>
-              <ResizableTh col="deadline_days"              className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Hạn (số ngày)</ResizableTh>
-              <ResizableTh col="invoice_note" className="text-center px-3 py-3" colWidths={colWidths} onResize={startResize} onReset={resetColWidth}>Ghi chú hóa đơn</ResizableTh>
-              <ResizableTh col="action"   className="text-center px-5 py-3"                    colWidths={colWidths} onResize={startResize} onReset={resetColWidth}></ResizableTh>
-            </tr></thead>
             <tbody>
               {rows.map((inv, idx) => {
                 // Ô đóng băng (sticky) tự đặt nền riêng để nội dung cuộn qua bên dưới không lộ ra —

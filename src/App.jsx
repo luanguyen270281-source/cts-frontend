@@ -761,7 +761,11 @@ export default function App() {
           setPage(p);
         }} counts={counts} onLogout={handleLogout} isAdmin={isAdmin} canManageUsers={canManageUsers} />
       </ErrorBoundary>
-      <main className="flex-1 p-6 overflow-auto bg-gray-50" style={{ minHeight: '100vh' }}>
+      {/* Trang "Hàng hóa theo hóa đơn" có tiêu đề bảng dính mép trên cửa sổ (sticky top-0) khi cuộn —
+          overflow-auto ở <main> biến nó thành khung cuộn riêng (mà không bao giờ cuộn dọc vì cửa sổ
+          mới là thứ cuộn), làm sticky mất tác dụng. Trang đó dùng min-w-0 thay cho overflow-auto
+          (bảng của nó tự có khung cuộn ngang riêng); các trang khác giữ nguyên như cũ. */}
+      <main className={`flex-1 p-6 bg-gray-50 ${page === 'invoice_goods' ? 'min-w-0' : 'overflow-auto'}`} style={{ minHeight: '100vh' }}>
         {noSellers && page !== 'settings' && (
           <div className="mb-4 bg-amber-50 border border-amber-300 rounded-lg px-4 py-3 text-sm text-amber-800 flex items-center justify-between">
             <span>⚠️ Chưa có công ty bên bán nào. Vui lòng thêm ít nhất 1 công ty trước khi tạo hợp đồng.</span>
