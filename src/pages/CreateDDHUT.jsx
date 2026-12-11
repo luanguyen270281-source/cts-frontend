@@ -9,7 +9,7 @@ import { ContractIdPreview } from '../components/ContractIdPreview';
 import { GoodsTableUSD } from '../components/GoodsTableUSD';
 import { ServiceFeeTable } from '../previews/ServiceFeeTable';
 import { DDHUTPreview, DEFAULT_PAYMENT_TERMS_DDH_UT } from '../previews/DDHUTPreview';
-import { buildContractId, calcUSDTotal, fmtNum } from '../helpers';
+import { buildContractId, calcUSDTotal, fmtNum, newFreightUSD } from '../helpers';
 import { api } from '../lib/api';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue } from '../utils/customerOptions';
 import { buildSellerOptions } from '../utils/sellerOptions';
@@ -24,6 +24,10 @@ export const CreateDDHUT = ({ sellers, customers, onSave, setPage, editData, isA
   const [date, setDate] = useState(editData?.date || new Date().toISOString().slice(0, 10));
   const [goodsUSD, setGoodsUSD] = useState(editData?.goodsUSD || []);
   const [exchangeRate, setExchangeRate] = useState(editData?.exchangeRate ?? '');
+  // Dòng "Cước vận chuyển quốc tế": đơn tạo mới luôn có (mẫu mới, không bỏ được); đơn cũ giữ nguyên như đã lưu
+  // (không tự chèn) nhưng có thể bấm thêm/bỏ khi sửa.
+  const freightOptional = isEdit && !editData?.freightUSD;
+  const [freightUSD, setFreightUSD] = useState(isEdit ? (editData?.freightUSD || null) : newFreightUSD());
   const [feeAmount, setFeeAmount] = useState(editData?.goods?.[0]?.donGia ?? '');
   const [vatRate, setVatRate] = useState(editData?.goods?.[0]?.vatRate ?? 8);
   const [hdntUtId, setHdntUtId] = useState(editData?.relatedContracts?.hdnt_ut || '');
@@ -120,6 +124,7 @@ export const CreateDDHUT = ({ sellers, customers, onSave, setPage, editData, isA
     customerName: customer.companyName, date, status: editData?.status || 'Hiệu lực',
     customerSnapshot: customer, sellerSnapshot: seller,
     goodsUSD, exchangeRate, goods,
+    ...(freightUSD ? { freightUSD: { ...freightUSD, soLuong: Number(freightUSD.soLuong) || 0, donGia: freightUSD.donGia === '' ? '' : Number(freightUSD.donGia) || 0 } } : {}),
     relatedContracts: { hdnt_ut: hdntUtId }, paymentTerms,
   } : null;
 
@@ -130,6 +135,7 @@ export const CreateDDHUT = ({ sellers, customers, onSave, setPage, editData, isA
     if (!stt.trim()) return alert('Vui lòng nhập STT (số thứ tự)');
     if (!contractId.trim()) return alert('Số hợp đồng không được để trống');
     if (fee <= 0) return alert('Vui lòng nhập phí dịch vụ ủy thác trọn gói');
+    if (freightUSD && (freightUSD.donGia === '' || freightUSD.donGia == null)) return alert('Vui lòng nhập đơn giá Cước vận chuyển quốc tế (nhập 0 nếu không có cước)');
     setSaving(true);
     try {
       if (!isEdit || contractId !== editData.contractId) {
@@ -234,7 +240,9 @@ export const CreateDDHUT = ({ sellers, customers, onSave, setPage, editData, isA
               ⚠️ Tổng AI tính được ({fmtNum(aiMismatch.aiTotal)} USD) không khớp với tổng in trên invoice gốc ({fmtNum(aiMismatch.printedTotal)} USD) — vui lòng kiểm tra lại các dòng hàng bên dưới trước khi lưu.
             </Alert>
           )}
-          <GoodsTableUSD goods={goodsUSD} onChange={setGoodsUSD} exchangeRate={exchangeRate} onExchangeRateChange={setExchangeRate} />
+          <GoodsTableUSD goods={goodsUSD} onChange={setGoodsUSD} exchangeRate={exchangeRate} onExchangeRateChange={setExchangeRate}
+            freight={freightUSD || undefined} onFreightChange={setFreightUSD}
+            onRemoveFreight={freightOptional ? () => setFreightUSD(null) : undefined} />
         </div>
 
         <div className="mb-2">

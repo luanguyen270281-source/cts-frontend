@@ -58,6 +58,12 @@ export const calcTotals = (goods) => {
 // Tổng giá trị tiền hàng (USD) — dùng cho hợp đồng ủy thác nhập khẩu (không tính VAT, chỉ cộng thành tiền)
 export const calcUSDTotal = (goods) => (goods || []).reduce((sum, g) => sum + (Number(g.thanhTien) || 0), 0);
 
+// Dòng "Cước vận chuyển quốc tế" của Đơn đặt dịch vụ ủy thác (mẫu T12.26): lưu riêng ở trường `freightUSD`
+// (không nằm trong goodsUSD để AI đọc invoice ghi đè dòng hàng không làm mất cước). Đơn cũ không có trường này
+// → in y như trước. Cước được cộng vào tổng giá trị tiền hàng (USD và VNĐ theo tỷ giá).
+export const newFreightUSD = () => ({ tenHang: 'Cước vận chuyển quốc tế', dvt: 'Gói', soLuong: 1, donGia: '', thanhTien: 0 });
+export const calcUTTotalUSD = (goods, freight) => calcUSDTotal(goods) + (freight ? Number(freight.thanhTien) || 0 : 0);
+
 const readHundred = (n) => {
   const ones = ['', 'một', 'hai', 'ba', 'bốn', 'năm', 'sáu', 'bảy', 'tám', 'chín'];
   if (n === 0) return '';

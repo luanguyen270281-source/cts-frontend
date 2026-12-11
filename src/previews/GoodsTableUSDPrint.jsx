@@ -1,11 +1,12 @@
 // File: src/previews/GoodsTableUSDPrint.jsx
-import { calcUSDTotal, fmtNum, formatThousands } from '../helpers';
+import { calcUTTotalUSD, fmtNum, formatThousands } from '../helpers';
 
 // Đơn giá USD có thể có số thập phân (vd 0.23) — fmtNum làm tròn về số nguyên nên không dùng được ở đây.
 const fmtDonGia = (n) => formatThousands(n, 4);
 
-export const GoodsTableUSDPrint = ({ goods, exchangeRate }) => {
-  const totalUsd = calcUSDTotal(goods);
+// freight: dòng "Cước vận chuyển quốc tế" (đơn mẫu mới) — in nối tiếp cuối bảng và cộng vào tổng; đơn cũ không có.
+export const GoodsTableUSDPrint = ({ goods, exchangeRate, freight }) => {
+  const totalUsd = calcUTTotalUSD(goods, freight);
   const rate = Number(exchangeRate) || 0;
   const totalVnd = Math.round(totalUsd * rate);
   return (
@@ -34,6 +35,16 @@ export const GoodsTableUSDPrint = ({ goods, exchangeRate }) => {
               <td className="border border-gray-400 px-2 py-1 text-right">{fmtNum(g.thanhTien)}</td>
             </tr>
           ))}
+          {freight && (
+            <tr style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+              <td className="border border-gray-400 px-2 py-1 text-center">{(goods || []).length + 1}</td>
+              <td className="border border-gray-400 px-2 py-1">{freight.tenHang}</td>
+              <td className="border border-gray-400 px-2 py-1 text-center">{freight.dvt}</td>
+              <td className="border border-gray-400 px-2 py-1 text-right">{fmtNum(freight.soLuong)}</td>
+              <td className="border border-gray-400 px-2 py-1 text-right">{fmtDonGia(freight.donGia)}</td>
+              <td className="border border-gray-400 px-2 py-1 text-right">{fmtNum(freight.thanhTien)}</td>
+            </tr>
+          )}
         </tbody>
         <tfoot>
           <tr className="bg-gray-50 font-medium">

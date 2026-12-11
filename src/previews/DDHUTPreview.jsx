@@ -54,7 +54,7 @@ export const DDHUTPreview = ({ c, seller, customer, onChangePaymentTerms }) => {
         <div className="mb-2" style={{ textAlign: 'justify' }}>Bên A thuê Bên B làm dịch vụ ủy thác nhập khẩu và giao nhận trọn gói hàng hóa theo chi tiết sau:</div>
 
         <div className="font-semibold mb-1">1.1. Giá trị tiền hàng nhập khẩu</div>
-        <GoodsTableUSDPrint goods={c.goodsUSD} exchangeRate={c.exchangeRate} />
+        <GoodsTableUSDPrint goods={c.goodsUSD} exchangeRate={c.exchangeRate} freight={c.freightUSD} />
         <div className="mb-3" style={{ textAlign: 'justify' }}>Các chi phí thuế và nghĩa vụ của doanh nghiệp đối với lô hàng nhập khẩu: thuế nhập khẩu, thuế tiêu thụ đặc biệt, thuế giá trị gia tăng và các thuế phí khác theo chứng từ kèm tờ khai nhập khẩu hàng hóa sẽ được Bên B thanh toán trước để thông quan và thông báo để thu lại của Bên A theo số tiền thực tế trước khi giao hàng.</div>
 
         <div className="font-semibold mb-1">1.2. Phí dịch vụ trọn gói</div>
