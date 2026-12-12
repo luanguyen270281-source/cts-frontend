@@ -134,6 +134,7 @@ export const CreateDDHUT = ({ sellers, customers, onSave, setPage, editData, isA
     if (!customerId) return alert('Vui lòng chọn khách hàng');
     if (!stt.trim()) return alert('Vui lòng nhập STT (số thứ tự)');
     if (!contractId.trim()) return alert('Số hợp đồng không được để trống');
+    if (!(Number(exchangeRate) > 0)) return alert('Vui lòng nhập Tỷ giá thỏa thuận (VNĐ/USD) để tính Tổng giá trị tiền hàng tạm tính (VNĐ)');
     if (fee <= 0) return alert('Vui lòng nhập phí dịch vụ ủy thác trọn gói');
     if (freightUSD && (freightUSD.donGia === '' || freightUSD.donGia == null)) return alert('Vui lòng nhập đơn giá Cước vận chuyển quốc tế (nhập 0 nếu không có cước)');
     setSaving(true);

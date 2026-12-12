@@ -54,6 +54,18 @@ Một số điểm chính đã xác nhận:
 - Với đơn có nội dung dài như mẫu, phần chữ ký Bên A/B in sang trang riêng (trang 3). Hiện tượng này **có từ trước**, không do lần cập nhật này. Có thể xử lý riêng nếu cần.
 - File mẫu Excel có vài chỗ khác bản in hiện tại: đặt "Kính gửi: Bên B" lên trước, Điều 3 ghi "điểm 2.1" (đúng ra là 1.1). Các chỗ này giữ nguyên vì nằm ngoài phạm vi yêu cầu.
 
-## 5. Tài liệu kèm theo
+## 5. Bổ sung 12/12/2026: Tổng VNĐ in ra "0 đ"
+
+- **Hiện tượng:** đơn 261212/CTS29/002/ĐHUT/TMVDVL-HKDHM8 in ra "Tổng giá trị tiền hàng theo tỷ giá thỏa thuận tạm tính (VNĐ): 0 đ".
+- **Nguyên nhân:** đơn chưa nhập **tỷ giá thỏa thuận**. Tổng VNĐ = tổng USD × tỷ giá, nên tỷ giá trống thì ra 0. Lỗi có từ trước, vì form chưa từng bắt buộc nhập tỷ giá. Không liên quan dòng cước.
+- **Đã sửa:**
+  - Bắt buộc nhập tỷ giá khi lưu (đơn mới và khi sửa đơn).
+  - Ô tỷ giá có dấu * và viền vàng khi còn trống.
+  - Form báo "⚠️ Chưa nhập tỷ giá" thay cho 0 đ.
+  - Bản in để chấm trống thay vì ghi "0 đ".
+- **Việc cần làm:** các đơn đã lưu mà thiếu tỷ giá, mở **Sửa**, nhập tỷ giá, lưu rồi in lại.
+- **Kiểm thử lại:** chức năng 74/74, giao diện Chrome 62/62 đạt.
+
+## 6. Tài liệu kèm theo
 
 - Hướng dẫn sử dụng cho người dùng: [docs/huong-dan/don-dat-dich-vu-uy-thac-cuoc-van-chuyen.md](../huong-dan/don-dat-dich-vu-uy-thac-cuoc-van-chuyen.md)

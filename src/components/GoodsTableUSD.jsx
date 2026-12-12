@@ -94,14 +94,16 @@ export const GoodsTableUSD = ({ goods, onChange, exchangeRate, onExchangeRateCha
           )}
         </div>
         <div className="flex items-center gap-2 text-sm">
-          <label className="text-gray-600">Tỷ giá thỏa thuận (VNĐ/USD):</label>
+          <label className="text-gray-600">Tỷ giá thỏa thuận (VNĐ/USD): <span className="text-red-500">*</span></label>
           <input type="number" min="0" value={exchangeRate} onChange={e => onExchangeRateChange(e.target.value)} placeholder="VD: 26000"
-            className="w-28 border border-gray-300 rounded-lg px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-300" />
+            className={'w-28 border rounded-lg px-2 py-1 text-sm text-right focus:outline-none focus:ring-2 focus:ring-blue-300 ' + (rate > 0 ? 'border-gray-300' : 'border-amber-400 ring-1 ring-amber-400')} />
         </div>
       </div>
       <div className="mt-2 bg-blue-50 border border-blue-200 rounded-lg px-3 py-2 text-sm flex justify-between">
         <span className="text-blue-700">Tổng giá trị tiền hàng theo tỷ giá thỏa thuận tạm tính (VNĐ):</span>
-        <span className="font-bold text-blue-800">{fmtNum(totalVnd)} đ</span>
+        {rate > 0
+          ? <span className="font-bold text-blue-800">{fmtNum(totalVnd)} đ</span>
+          : <span className="font-medium text-amber-600">⚠️ Chưa nhập tỷ giá</span>}
       </div>
     </div>
   );

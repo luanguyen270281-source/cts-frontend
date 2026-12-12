@@ -34,7 +34,7 @@ Với tỷ giá 26.300 thì tổng tiền hàng là **67.538.400 đ** (2.568 × 
 4. Ở **dòng cuối "Cước vận chuyển quốc tế"**, nhập **đơn giá cước (USD)** vào ô có viền vàng **"Nhập cước"**.
    - Số lượng mặc định là **1**, đơn vị tính là **Gói**. Anh/chị sửa được nếu cần.
    - **Không có cước thì nhập số 0.**
-5. Nhập tỷ giá, phí dịch vụ ủy thác như bình thường, rồi bấm **"✓ Lưu đơn đặt dịch vụ"**.
+5. Nhập **tỷ giá thỏa thuận (bắt buộc)** và phí dịch vụ ủy thác, rồi bấm **"✓ Lưu đơn đặt dịch vụ"**.
 
 ![Đơn mới đã nhập cước 50 USD](images/ddh-ut-don-moi-co-cuoc.png)
 
@@ -87,6 +87,9 @@ Không. Cước chỉ cộng vào **tổng giá trị tiền hàng (mục 1.1)**
 
 **Những đơn cũ đã in, đã ký có bị đổi nội dung không?**
 Không. Đơn cũ hiển thị và in ra y hệt như trước khi cập nhật.
+
+**Bản in ghi "Tổng giá trị tiền hàng theo tỷ giá thỏa thuận tạm tính (VNĐ): 0 đ" là sao?**
+Đơn đó chưa nhập **tỷ giá thỏa thuận**. Từ ngày 12/12/2026, phần mềm bắt buộc nhập tỷ giá khi lưu. Với đơn đã lưu trước đó mà thiếu tỷ giá, bản in sẽ để chấm trống thay vì ghi 0 đ. Anh/chị mở **✏️ Sửa**, nhập tỷ giá ở ô viền vàng dưới bảng hàng, bấm Lưu rồi in lại.
 
 **Ô "Nhập cước" có viền vàng là sao?**
 Viền vàng để nhắc anh/chị **chưa nhập đơn giá cước**. Nhập xong (kể cả số 0) thì viền vàng mất.

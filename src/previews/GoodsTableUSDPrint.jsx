@@ -55,7 +55,8 @@ export const GoodsTableUSDPrint = ({ goods, exchangeRate, freight }) => {
       </table>
       <div className="text-sm flex justify-between bg-gray-50 border border-gray-300 rounded px-3 py-1.5">
         <span>Tổng giá trị tiền hàng theo tỷ giá thỏa thuận tạm tính (VNĐ):</span>
-        <strong>{fmtNum(totalVnd)} đ</strong>
+        {/* Chưa có tỷ giá → để chấm trống (điền tay) thay vì in "0 đ" gây hiểu nhầm */}
+        <strong>{rate > 0 ? fmtNum(totalVnd) : '………………………'} đ</strong>
       </div>
     </div>
   );
