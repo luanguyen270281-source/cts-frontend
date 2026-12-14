@@ -6,6 +6,7 @@
 // API Key Anthropic KHÔNG lưu ở app_storage nữa (đã từng lộ cho mọi user) — nay là Secret
 // của Edge Function "clever-handler" trên Supabase, chỉ admin project mới cấu hình được.
 import { supabase } from './supabase';
+import { compressInvoiceImage } from './compressImage';
 const TABLE = 'app_storage';
 // Ảnh hóa đơn VAT lưu trong Supabase Storage (không lưu base64 trong Postgres nữa — cột jsonb
 // vat_invoice_image trên bảng contracts giờ chỉ chứa { path, mediaType }, ảnh thật nằm ở bucket này).
@@ -261,13 +262,15 @@ export const api = {
       // Cột DB chỉ lưu path.
       // Path = uuid ngẫu nhiên (không dùng id hợp đồng) — sinh được ngay cả khi hợp đồng chưa có id
       // (trường hợp tạo mới), không cần ghi 2 lần (insert rồi mới update lại path).
-      const path = `${crypto.randomUUID()}.${mediaTypeToExt(vatInvoiceImage.mediaType)}`;
-      const blob = await base64ToBlob(vatInvoiceImage.data, vatInvoiceImage.mediaType);
+      // Nén trước khi upload (thu nhỏ + JPEG) để tiết kiệm Storage — xem compressImage.js.
+      const { blob, mediaType } = await compressInvoiceImage(
+        await base64ToBlob(vatInvoiceImage.data, vatInvoiceImage.mediaType), vatInvoiceImage.mediaType);
+      const path = `${crypto.randomUUID()}.${mediaTypeToExt(mediaType)}`;
       const { error: uploadError } = await supabase.storage
         .from(VAT_INVOICE_BUCKET)
-        .upload(path, blob, { contentType: vatInvoiceImage.mediaType });
+        .upload(path, blob, { contentType: mediaType });
       if (uploadError) throw new Error('Lỗi upload ảnh hóa đơn VAT: ' + uploadError.message);
-      vatInvoiceImageColumn = { path, mediaType: vatInvoiceImage.mediaType };
+      vatInvoiceImageColumn = { path, mediaType };
     }
     const payload = {
       category, doc_type: docType,
