@@ -137,6 +137,7 @@ export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, canManageUse
           <>
             <div className="border-t border-blue-700/70 mb-3" />
             <NavBtn item={{ id: 'admin-users', icon: '👤', label: 'Quản lý tài khoản' }} page={page} setPage={setPage} />
+            {isAdmin && <NavBtn item={{ id: 'sale_handover', icon: '🔁', label: 'Bàn giao sale' }} page={page} setPage={setPage} />}
           </>
         )}
       </nav>

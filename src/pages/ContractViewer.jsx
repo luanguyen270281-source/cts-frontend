@@ -66,7 +66,9 @@ export const ContractViewer = ({ contract, sellers, customers, saleMap = {}, sal
   const [pdfLoading, setPdfLoading] = useState(false);
   const [wordLoading, setWordLoading] = useState(false);
   const [assigning, setAssigning] = useState(false);
-  const [assignTarget, setAssignTarget] = useState(contract._maSale || '');
+  // Người đang giữ hợp đồng = người làm (created_by) — sale chỉ thấy hợp đồng mình làm.
+  const [assignTarget, setAssignTarget] = useState(contract._createdBy || '');
+  const ownerName = (saleMap[contract._createdBy] || saleMap[contract._maSale])?.name || contract._maSale;
   const [assignError, setAssignError] = useState('');
   const [assignDone, setAssignDone] = useState(false);
   // Ưu tiên dùng bản "chụp" thông tin tại thời điểm tạo hợp đồng (customerSnapshot/sellerSnapshot)
@@ -191,7 +193,7 @@ export const ContractViewer = ({ contract, sellers, customers, saleMap = {}, sal
           <div className="px-6 py-3 border-b bg-gray-50 no-print flex items-center gap-3 flex-wrap">
             <span className="text-xs font-medium text-gray-500">👤 Sale phụ trách:</span>
             <span className="text-sm text-gray-700">
-              {saleMap[contract._maSale]?.name || contract._maSale || <span className="text-gray-400 italic">Chưa gán</span>}
+              {ownerName || <span className="text-gray-400 italic">Chưa gán</span>}
             </span>
             <SaleSearchDropdown
               saleProfiles={saleProfiles}
@@ -200,8 +202,12 @@ export const ContractViewer = ({ contract, sellers, customers, saleMap = {}, sal
               placeholder="Giao cho sale..."
             />
             <button
-              disabled={assigning || !assignTarget || assignTarget === contract._maSale}
+              disabled={assigning || !assignTarget || assignTarget === contract._createdBy}
               onClick={async () => {
+                const target = saleProfiles.find(p => p.uuid === assignTarget);
+                if (!confirm(`Giao hợp đồng ${contract.contractId} cho ${target?.name || 'sale đã chọn'}?\n\n`
+                  + `Sau khi giao, ${target?.name || 'sale mới'} sẽ thấy và sửa được hợp đồng này; `
+                  + `${ownerName || 'người đang giữ'} sẽ không còn thấy (trừ admin).`)) return;
                 setAssigning(true); setAssignError(''); setAssignDone(false);
                 try {
                   await onAssign(contract, assignTarget);
