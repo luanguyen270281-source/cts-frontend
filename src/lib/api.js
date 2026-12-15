@@ -343,16 +343,49 @@ export const api = {
     if (error) throw new Error(error.message);
   },
 
-  // Giao hợp đồng cho sale khác (chỉ admin) — chỉ cập nhật ma_sale, không đổi người tạo
-  async assignContractSale(dbId, newMaSale) {
-    const { data, error } = await supabase
-      .from('contracts')
-      .update({ ma_sale: newMaSale, updated_at: new Date().toISOString() })
-      .eq('id', dbId)
-      .select()
-      .single();
+  // Giao 1 hợp đồng cho sale khác (chỉ admin) — đổi luôn NGƯỜI LÀM (created_by) sang sale mới qua RPC
+  // assign_contract_owner, nên sale mới thấy ngay (trước đây chỉ đổi ma_sale → sale mới không thấy gì vì
+  // quyền xem hợp đồng xét theo created_by). Có ghi vào sổ lịch sử bàn giao. Trả về { id, created_by, ma_sale }.
+  async assignContractSale(dbId, newSaleUuid) {
+    const { data, error } = await supabase.rpc('assign_contract_owner', { p_contract: dbId, p_to: newSaleUuid });
+    if (error) throw new Error(error.message);
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row) throw new Error('Không giao được hợp đồng (không tìm thấy hợp đồng hoặc sale).');
+    return row;
+  },
+
+  // ───────── Bàn giao dữ liệu của sale đã nghỉ sang sale mới (chỉ admin) ─────────
+  // Toàn bộ logic nằm trong các hàm SQL (supabase/sql/2026-12-15-ban-giao-sale.sql): chuyển theo NGƯỜI LÀM,
+  // tất cả hoặc không, có sổ lịch sử để hoàn tác.
+  async saleHandoverSources() {
+    const { data, error } = await supabase.rpc('sale_handover_sources');
+    if (error) throw new Error(error.message);
+    return data || [];
+  },
+
+  async saleHandoverPreview(fromUserId) {
+    const { data, error } = await supabase.rpc('sale_handover_preview', { p_from: fromUserId });
+    if (error) throw new Error(error.message);
+    return data || [];
+  },
+
+  // assignments: [{ customer_id, to_user }]
+  async saleHandoverApply(fromUserId, assignments) {
+    const { data, error } = await supabase.rpc('sale_handover_apply', { p_from: fromUserId, p_assignments: assignments });
+    if (error) throw new Error(error.message);
+    return data; // { batch_id, customers, contracts, cash_flow_batches, fx_contract_batches, sales_contracts }
+  },
+
+  async saleHandoverUndo(batchId) {
+    const { data, error } = await supabase.rpc('sale_handover_undo', { p_batch: batchId });
     if (error) throw new Error(error.message);
     return data;
+  },
+
+  async saleHandoverHistory(limit = 100) {
+    const { data, error } = await supabase.rpc('sale_handover_history', { p_limit: limit });
+    if (error) throw new Error(error.message);
+    return data || [];
   },
 
   // ───────── Khách hàng (bảng customers, RLS theo người tạo) ─────────

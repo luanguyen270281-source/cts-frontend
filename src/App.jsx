@@ -46,6 +46,7 @@ const CreatePLVCM = lazyNamed(() => import('./pages/CreatePLVCM'), 'CreatePLVCM'
 const LoginPage = lazyNamed(() => import('./pages/LoginPage'), 'LoginPage');
 const ResetPasswordPage = lazyNamed(() => import('./pages/ResetPasswordPage'), 'ResetPasswordPage');
 const AdminUsersPage = lazyNamed(() => import('./pages/AdminUsersPage'), 'AdminUsersPage');
+const SaleHandoverPage = lazyNamed(() => import('./pages/SaleHandoverPage'), 'SaleHandoverPage');
 const CompleteProfilePage = lazyNamed(() => import('./pages/CompleteProfilePage'), 'CompleteProfilePage');
 
 const PageLoadingFallback = () => (
@@ -484,14 +485,12 @@ export default function App() {
   // --- Contracts ---
   const saveContract = async (contract, oldId = null, assignedSaleUuid = null) => {
     const { _dbId, _maSale, _createdBy, ...cleanContract } = contract;
-    // Admin gán cho sale cụ thể → dùng UUID đó; không thì dùng mã sale của người đang đăng nhập
-    const maSale = assignedSaleUuid || profile?.ma_sale;
-    await api.upsertContract({
+    const saved = await api.upsertContract({
       _dbId,
       category: CATEGORY_MAP[contract.type] || 'mua_ban',
       docType: DOC_TYPE_MAP[contract.type],
       contract: cleanContract,
-      maSale,
+      maSale: profile?.ma_sale,
     });
     // Mã hợp đồng bị đổi (VD: sửa lại số HĐNT) → tự cập nhật các hợp đồng con đang tham chiếu
     // tới mã CŨ (ĐĐH/BBBG có relatedContracts.hdnt/ddh/...) sang mã MỚI, tránh lệch thông tin.
@@ -507,6 +506,17 @@ export default function App() {
           contract: newChildData,
           maSale: profile?.ma_sale,
         });
+      }
+    }
+
+    // Admin chọn "Sale phụ trách" ở form → giao hẳn hợp đồng cho sale đó (đổi người làm), để sale đó thấy được.
+    // Trước đây chỉ ghi uuid vào ma_sale nên sale được gán không thấy hợp đồng.
+    if (assignedSaleUuid && saved?.id && saved.created_by !== assignedSaleUuid) {
+      try {
+        await api.assignContractSale(saved.id, assignedSaleUuid);
+      } catch (e) {
+        alert('Đã lưu hợp đồng nhưng CHƯA giao được cho sale đã chọn: ' + e.message
+          + '\nVui lòng mở hợp đồng và bấm "Giao" lại.');
       }
     }
 
@@ -573,14 +583,14 @@ export default function App() {
     setContractsVersion(v => v + 1);
   };
 
-  // Admin giao hợp đồng cho sale khác — chỉ cập nhật ma_sale, giữ nguyên người tạo.
+  // Admin giao 1 hợp đồng cho sale khác — đổi luôn người làm (created_by) để sale mới thấy được hợp đồng.
   // contract: object đầy đủ (có _dbId), lấy từ dòng trong ContractListPage/ContractViewer.
-  const assignContract = async (contract, newMaSale) => {
+  const assignContract = async (contract, newSaleUuid) => {
     if (!contract?._dbId) return;
-    await api.assignContractSale(contract._dbId, newMaSale);
+    const row = await api.assignContractSale(contract._dbId, newSaleUuid);
     // Cập nhật viewContract nếu đang xem hợp đồng này
-    if (viewContract?.contractId === contract.contractId) {
-      setViewContract({ ...viewContract, _maSale: newMaSale });
+    if (viewContract?._dbId === contract._dbId) {
+      setViewContract({ ...viewContract, _maSale: row.ma_sale, _createdBy: row.created_by });
     }
     setContractsVersion(v => v + 1);
   };
@@ -740,6 +750,7 @@ export default function App() {
       case 'my-profile': return <CompleteProfilePage profile={profile} departments={departments} needsMaSale={needsMaSale}
           onDone={(updated) => setProfile(updated)} isEdit={true} />;
       case 'admin-users':  return canManageUsers ? <AdminUsersPage departments={departments} isAdmin={isAdmin} /> : <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} isAdmin={isAdmin} />;
+      case 'sale_handover': return isAdmin ? <SaleHandoverPage saleProfiles={saleProfiles} /> : <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} isAdmin={isAdmin} />;
       default:             return <Dashboard customers={customers} stats={dashboardStats} setPage={setPage} isAdmin={isAdmin} />;
     }
   };

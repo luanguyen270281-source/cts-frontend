@@ -455,9 +455,14 @@ export const ContractListPage = ({ type, refreshVersion, customers, sellers, sal
                         assigningId === c.contractId ? (
                           <SaleSearchDropdown
                             saleProfiles={saleProfiles}
-                            value={c._maSale || c._createdBy || ''}
+                            value={c._createdBy || ''}
                             onChange={async uuid => {
-                              if (uuid) { try { await onAssign(c, uuid); } catch {} }
+                              const target = saleProfiles.find(p => p.uuid === uuid);
+                              if (uuid && uuid !== c._createdBy && confirm(`Giao hợp đồng ${c.contractId} cho ${target?.name || 'sale đã chọn'}?\n\n`
+                                + `Sau khi giao, ${target?.name || 'sale mới'} sẽ thấy và sửa được hợp đồng này; người đang giữ sẽ không còn thấy (trừ admin).`)) {
+                                try { await onAssign(c, uuid); }
+                                catch (err) { alert('Không giao được hợp đồng: ' + err.message); }
+                              }
                               setAssigningId(null);
                             }}
                             placeholder="Chọn sale..."
