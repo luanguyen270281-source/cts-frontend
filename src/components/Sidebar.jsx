@@ -31,7 +31,7 @@ const NavBtn = ({ item, page, setPage, indent, onBright }) => {
   );
 };
 
-export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, canManageUsers }) => {
+export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, isHR, canManageUsers }) => {
   const top = [
     { id: 'dashboard', icon: '📊', label: 'Dashboard' },
     ...(isAdmin ? [{ id: 'settings', icon: '⚙️', label: 'Cài đặt' }] : []),
@@ -47,6 +47,8 @@ export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, canManageUse
       items: [
         { id: 'payment_request', icon: '🧾', label: 'ĐNTT — Thanh Toán Hộ' },
         { id: 'cash_flow', icon: '📊', label: 'Theo dõi từng khách' },
+        // HCNS không thấy màn Duyệt ĐNTT (BA chốt Q10)
+        ...(!isHR ? [{ id: 'dntt_approval', icon: '✅', label: 'Duyệt ĐNTT' }] : []),
         ...(isAdmin ? [{ id: 'daily_payment_requests', icon: '📅', label: 'Tổng hợp chung' }] : []),
       ],
     },

@@ -6,11 +6,15 @@
 // API Key Anthropic KHÔNG lưu ở app_storage nữa (đã từng lộ cho mọi user) — nay là Secret
 // của Edge Function "clever-handler" trên Supabase, chỉ admin project mới cấu hình được.
 import { supabase } from './supabase';
-import { compressInvoiceImage } from './compressImage';
+import { compressInvoiceImage, DNTT_IMAGE } from './compressImage';
 const TABLE = 'app_storage';
 // Ảnh hóa đơn VAT lưu trong Supabase Storage (không lưu base64 trong Postgres nữa — cột jsonb
 // vat_invoice_image trên bảng contracts giờ chỉ chứa { path, mediaType }, ảnh thật nằm ở bucket này).
 const VAT_INVOICE_BUCKET = 'vat-invoices';
+const DNTT_BUCKET = 'dntt-files'; // ảnh thanh toán + ảnh QR của ĐNTT Thanh toán hộ
+// Giới hạn giống hệt cài đặt của bucket 'dntt-files' (file SQL 2026-12-17-duyet-dntt.sql, mục 14)
+const DNTT_MAX_BYTES = 2 * 1024 * 1024;
+const DNTT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 function mediaTypeToExt(mediaType) {
   const map = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
@@ -611,6 +615,136 @@ export const api = {
   async deleteCashFlowBatch(id) {
     const { error } = await supabase.from('cash_flow_batches').delete().eq('id', id);
     if (error) throw new Error(error.message);
+  },
+
+  // ───────── Duyệt ĐNTT (Thanh toán hộ) — supabase/sql/2026-12-17-duyet-dntt.sql ─────────
+  // Bảng payment_requests / payment_request_history / customer_debts chỉ ĐỌC được trực tiếp; mọi thay đổi
+  // đi qua các hàm dntt_* (database tự kiểm tra quyền + trạng thái), web không ghi thẳng.
+  async getDnttApprovalFlow() {
+    const v = await api.get('dntt_approval_flow');
+    return { kt1: v?.kt1 || [], kt2: v?.kt2 || [], kt3: v?.kt3 || [] };
+  },
+  async saveDnttApprovalFlow(flow) {
+    return api.set('dntt_approval_flow', { kt1: flow.kt1 || [], kt2: flow.kt2 || [], kt3: flow.kt3 || [] });
+  },
+
+  // Thông tin chung của 1 ĐNTT (null nếu là ĐNTT cũ chưa áp dụng quy trình duyệt)
+  async getPaymentRequest(id) {
+    if (!id) return null;
+    const { data, error } = await supabase.from('payment_requests').select('*').eq('id', id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return data;
+  },
+
+  // { [id ĐNTT]: status } — dùng cho cột/lọc Trạng thái duyệt ở Tổng hợp chung
+  async listPaymentRequestStatuses() {
+    const PAGE = 1000;
+    let all = [];
+    let from = 0;
+    while (true) {
+      const { data, error } = await supabase.from('payment_requests').select('id, status').range(from, from + PAGE - 1);
+      if (error) throw new Error(error.message);
+      all = all.concat(data || []);
+      if (!data || data.length < PAGE) break;
+      from += PAGE;
+    }
+    return Object.fromEntries(all.map(r => [r.id, r.status]));
+  },
+
+  async dnttSaveHeader(h) {
+    const { data, error } = await supabase.rpc('dntt_save_header', {
+      p_id: h.id, p_customer_id: h.customerId, p_branch_tax_code: h.branchTaxCode || null, p_seller_id: h.sellerId || null,
+      p_request_no: h.requestNo || null, p_request_date: h.requestDate || null, p_classification: h.classification || null,
+      p_cts_phai_thu: h.ctsPhaiThu ?? null, p_da_thu: h.daThu ?? null, p_chenh_lech: h.chenhLech ?? null,
+      p_payment_images: h.paymentImages || [],
+    });
+    if (error) throw new Error(error.message);
+    return data;
+  },
+  async dnttSubmit(id) {
+    const { data, error } = await supabase.rpc('dntt_submit', { p_id: id });
+    if (error) throw new Error(error.message);
+    return data;
+  },
+  // level 1/2/3, decision 'approve' | 'reject', notes { [id]: 'note' }. Tất cả hoặc không.
+  async dnttRespond(ids, level, decision, notes) {
+    const { data, error } = await supabase.rpc('dntt_respond', { p_ids: ids, p_level: level, p_decision: decision, p_notes: notes || {} });
+    if (error) throw new Error(error.message);
+    return data;
+  },
+  async dnttMarkPaid(id, paidDate) {
+    const { data, error } = await supabase.rpc('dntt_mark_paid', { p_id: id, p_paid_date: paidDate });
+    if (error) throw new Error(error.message);
+    return data;
+  },
+  // createdDate: 'YYYY-MM-DD' hoặc '' (= mọi ngày)
+  async dnttApprovalList(createdDate) {
+    const { data, error } = await supabase.rpc('dntt_approval_list', { p_created_date: createdDate || null });
+    if (error) throw new Error(error.message);
+    return data || [];
+  },
+  async dnttHistory(id) {
+    const { data, error } = await supabase.rpc('dntt_history', { p_id: id });
+    if (error) throw new Error(error.message);
+    return data || [];
+  },
+  async dnttFxLines(ids) {
+    const { data, error } = await supabase.rpc('dntt_fx_lines', { p_ids: ids });
+    if (error) throw new Error(error.message);
+    return data || [];
+  },
+  async listCustomerDebts() {
+    const PAGE = 1000;
+    let all = [];
+    let from = 0;
+    while (true) {
+      const { data, error } = await supabase.from('customer_debts').select('*').range(from, from + PAGE - 1);
+      if (error) throw new Error(error.message);
+      all = all.concat(data || []);
+      if (!data || data.length < PAGE) break;
+      from += PAGE;
+    }
+    return all;
+  },
+  // rows: [{ customer_id, debt_total, debt_overdue, tax_debt_luz, tax_debt_cts }] → { total, updated, not_found }
+  async dnttImportDebts(rows) {
+    const { data, error } = await supabase.rpc('dntt_import_debts', { p_rows: rows });
+    if (error) throw new Error(error.message);
+    return data;
+  },
+
+  // Ảnh thanh toán / ảnh QR: bucket riêng 'dntt-files', đường dẫn "<id ĐNTT>/<pay|qr>/<uuid>.<đuôi>".
+  // Nén mạnh hơn ảnh hóa đơn (DNTT_IMAGE), đổi ảnh định dạng khác sang JPEG. Trả về { path, mediaType, name }.
+  async uploadDnttFile(requestId, kind, file) {
+    const { blob, mediaType } = await compressInvoiceImage(file, file.type, DNTT_IMAGE);
+    const label = file.name ? `"${file.name}"` : 'Ảnh';
+    if (!DNTT_TYPES.includes(mediaType)) {
+      throw new Error(`${label} không phải ảnh JPG / PNG / WEBP nên không tải lên được. Hãy chụp màn hình ảnh đó rồi chọn lại.`);
+    }
+    if (blob.size > DNTT_MAX_BYTES) {
+      throw new Error(`${label} quá lớn (${(blob.size / 1024 / 1024).toFixed(1)} MB, tối đa 2 MB). Hãy chụp màn hình ảnh đó rồi chọn lại.`);
+    }
+    const path = `${requestId}/${kind}/${crypto.randomUUID()}.${mediaTypeToExt(mediaType)}`;
+    const { error } = await supabase.storage.from(DNTT_BUCKET).upload(path, blob, { contentType: mediaType });
+    if (error) throw new Error('Lỗi tải ảnh lên: ' + error.message);
+    return { path, mediaType, name: file.name || '' };
+  },
+  // Link xem tạm (5 phút) — chỉ tạo khi bấm xem, không tải sẵn ảnh (tiết kiệm Egress)
+  async dnttFileUrl(path) {
+    const { data, error } = await supabase.storage.from(DNTT_BUCKET).createSignedUrl(path, 300);
+    if (error) throw new Error(error.message);
+    return data.signedUrl;
+  },
+  async downloadDnttFile(path) {
+    const { data, error } = await supabase.storage.from(DNTT_BUCKET).download(path);
+    if (error) throw new Error(error.message);
+    return data; // Blob
+  },
+  // Xoá file không còn dùng — lỗi chỉ ghi log, không chặn việc lưu (file sót lại do lỗi: scripts/cleanup-dntt-orphans.mjs dọn)
+  async removeDnttFiles(paths) {
+    if (!paths?.length) return;
+    const { error } = await supabase.storage.from(DNTT_BUCKET).remove(paths);
+    if (error) console.error('Không xoá được ảnh ĐNTT cũ:', error.message);
   },
 
   // --- Hợp đồng ngoại thương: bảng lô hàng RIÊNG, độc lập hoàn toàn với cash_flow_batches (Thanh toán hộ) —

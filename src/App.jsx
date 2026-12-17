@@ -47,6 +47,8 @@ const LoginPage = lazyNamed(() => import('./pages/LoginPage'), 'LoginPage');
 const ResetPasswordPage = lazyNamed(() => import('./pages/ResetPasswordPage'), 'ResetPasswordPage');
 const AdminUsersPage = lazyNamed(() => import('./pages/AdminUsersPage'), 'AdminUsersPage');
 const SaleHandoverPage = lazyNamed(() => import('./pages/SaleHandoverPage'), 'SaleHandoverPage');
+const DnttApprovalPage = lazyNamed(() => import('./pages/DnttApprovalPage'), 'DnttApprovalPage');
+const DnttApprovalSettings = lazyNamed(() => import('./pages/DnttApprovalSettings'), 'DnttApprovalSettings');
 const CompleteProfilePage = lazyNamed(() => import('./pages/CompleteProfilePage'), 'CompleteProfilePage');
 
 const PageLoadingFallback = () => (
@@ -104,6 +106,10 @@ export default function App() {
   const [paymentRequestCustomerId, setPaymentRequestCustomerId] = useState('');
   const [paymentRequestReqNo, setPaymentRequestReqNo] = useState(null);
   const [paymentRequestBatchIds, setPaymentRequestBatchIds] = useState(null);
+  // Mở ĐNTT từ màn Duyệt ĐNTT: chỉ biết id ĐNTT (request_id) → tìm các lô sau khi dữ liệu dòng tiền tải xong
+  const [paymentRequestDnttId, setPaymentRequestDnttId] = useState(null);
+  const [paymentRequestReturnPage, setPaymentRequestReturnPage] = useState('cash_flow');
+  const [dnttStatuses, setDnttStatuses] = useState({}); // { [request_id]: status } cho Tổng hợp chung
   const [dataReady, setDataReady] = useState(false);
   const [loadError, setLoadError] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -252,6 +258,14 @@ export default function App() {
       }
     })();
   }, [session, page, cashFlowLoaded]);
+
+  // Trạng thái duyệt ĐNTT cho cột/lọc ở Tổng hợp chung — tải lại mỗi lần vào trang (nhẹ: chỉ id + status)
+  useEffect(() => {
+    if (!session || page !== 'daily_payment_requests') return;
+    api.listPaymentRequestStatuses()
+      .then(setDnttStatuses)
+      .catch(e => console.error('Không tải được trạng thái duyệt ĐNTT:', e.message));
+  }, [session, page]);
 
   // Hợp đồng ngoại thương — dữ liệu HOÀN TOÀN riêng, không liên quan gì tới Theo dõi dòng tiền/Tổng hợp công nợ
   const FX_CONTRACT_PAGES = ['fx_contract', 'fx_contract_payment_request', 'fx_daily_payment_requests'];
@@ -665,6 +679,7 @@ export default function App() {
       case 'settings':  return isAdmin ? (
         <div className="space-y-6">
           <SellersPage sellers={sellers} onSave={saveSeller} onDelete={deleteSeller} />
+          <DnttApprovalSettings />
           <ApiKeyManager />
           <DepartmentsManager departments={departments} onSave={saveDepartment} onDelete={deleteDepartment} />
         </div>
@@ -672,14 +687,29 @@ export default function App() {
       case 'customers':    return <CustomersPage customers={customers} departments={departments} onSave={saveCustomer} onDelete={deleteCustomer} onBulkImport={bulkImportCustomers} saleProfiles={saleProfiles} isAdmin={isAdmin} profile={profile} />;
       case 'invoice_goods': return <InvoiceGoodsPage onBulkImport={bulkImportInvoiceGoods} onDelete={deleteInvoiceGoodsRow} onDeleteMany={bulkDeleteInvoiceGoods} isAdmin={isAdmin} isHR={isHR} customers={customers} sellers={sellers} saleProfiles={saleProfiles} />;
       case 'cash_flow': return <CashFlowSummary batches={cashFlowBatches} customers={customers} sellers={sellers} isAdmin={isAdmin} saleProfiles={saleProfiles} onSave={saveCashFlowBatch} onDelete={deleteCashFlowBatchRow}
-          onOpenPaymentRequest={(customerId, reqNo, batchIds) => { setPaymentRequestCustomerId(customerId); setPaymentRequestReqNo(reqNo ?? null); setPaymentRequestBatchIds(batchIds || null); setPage('payment_request'); }} />;
-      case 'payment_request': return <PaymentRequestPrint
+          onOpenPaymentRequest={(customerId, reqNo, batchIds) => { setPaymentRequestCustomerId(customerId); setPaymentRequestReqNo(reqNo ?? null); setPaymentRequestBatchIds(batchIds || null); setPaymentRequestDnttId(null); setPaymentRequestReturnPage('cash_flow'); setPage('payment_request'); }} />;
+      case 'payment_request': {
+        // Mở từ màn Duyệt ĐNTT / có danh sách lô: phải đợi dữ liệu dòng tiền tải xong mới dựng giấy (form chỉ đọc dữ liệu 1 lần lúc mở)
+        if ((paymentRequestDnttId || paymentRequestBatchIds) && !cashFlowLoaded) return <PageLoadingFallback />;
+        const dnttBatchIds = paymentRequestDnttId ? cashFlowBatches.filter(b => b.request_id === paymentRequestDnttId).map(b => b.id) : null;
+        if (paymentRequestDnttId && dnttBatchIds.length === 0) {
+          return (
+            <div className="bg-white border border-gray-200 rounded-xl p-8 text-center text-gray-600">
+              <div className="mb-3">Bạn không xem được chi tiết ĐNTT này (hoặc ĐNTT không còn dòng nào).</div>
+              <button onClick={() => setPage(paymentRequestReturnPage)} className="text-blue-600 underline">← Quay lại</button>
+            </div>
+          );
+        }
+        return <PaymentRequestPrint
           customerId={paymentRequestCustomerId} customer={customers[paymentRequestCustomerId]}
-          requestNo={paymentRequestReqNo} batchIds={paymentRequestBatchIds} docLabel="Thanh Toán Hộ"
+          requestNo={paymentRequestReqNo} batchIds={dnttBatchIds || paymentRequestBatchIds} docLabel="Thanh Toán Hộ"
           batches={cashFlowBatches} customers={customers} sellers={sellers}
           myName={profile?.full_name || ''} myPhone={profile?.phone || ''}
           onSave={saveCashFlowBatch} onDelete={deleteCashFlowBatchRow} onSelectCustomer={setPaymentRequestCustomerId}
-          onClose={() => setPage('cash_flow')} />;
+          onClose={() => setPage(paymentRequestReturnPage)} />;
+      }
+      case 'dntt_approval': return <DnttApprovalPage profile={profile} isAdmin={isAdmin} isHR={isHR} customers={customers} sellers={sellers}
+          onOpenRequest={(r) => { setPaymentRequestCustomerId(r.customer_id); setPaymentRequestReqNo(r.request_no ?? null); setPaymentRequestBatchIds(null); setPaymentRequestDnttId(r.id); setPaymentRequestReturnPage('dntt_approval'); setPage('payment_request'); }} />;
       // Hợp đồng ngoại thương — HOÀN TOÀN độc lập với "Tổng hợp công nợ" / "Theo dõi dòng tiền" (Thanh toán hộ) ở trên,
       // dùng lại y hệt 2 màn CashFlowSummary + PaymentRequestPrint nhưng trỏ vào bảng dữ liệu riêng (fxContractBatches).
       case 'fx_contract': return <FxContractSummary batches={fxContractBatches} customers={customers} sellers={sellers} isAdmin={isAdmin} onSave={saveFxContractBatch} onDelete={deleteFxContractBatchRow}
@@ -704,7 +734,8 @@ export default function App() {
           batches={cashFlowBatches} customers={customers} sellers={sellers} isAdmin={isAdmin} saleProfiles={saleProfiles}
           onSave={saveCashFlowBatch} onDelete={deleteCashFlowBatchRow}
           initialCustomerFilter="" onBack={() => setPage('cash_flow')}
-          onOpenPaymentRequest={(customerId, reqNo, batchIds) => { setPaymentRequestCustomerId(customerId); setPaymentRequestReqNo(reqNo ?? null); setPaymentRequestBatchIds(batchIds || null); setPage('payment_request'); }} />;
+          requestStatuses={dnttStatuses}
+          onOpenPaymentRequest={(customerId, reqNo, batchIds) => { setPaymentRequestCustomerId(customerId); setPaymentRequestReqNo(reqNo ?? null); setPaymentRequestBatchIds(batchIds || null); setPaymentRequestDnttId(null); setPaymentRequestReturnPage('daily_payment_requests'); setPage('payment_request'); }} />;
       case 'hdnt':         return <ContractListPage type="HDNT" refreshVersion={contractsVersion} customers={customers} sellers={sellers} saleMap={saleMap} saleProfiles={saleProfiles} onAssign={assignContract} setPage={setPage} setViewContract={handleViewContract} onDelete={deleteContract} onDeleteMany={deleteContracts} onEdit={handleEditContract} />;
       case 'ddh':          return <ContractListPage type="DDH"  refreshVersion={contractsVersion} customers={customers} sellers={sellers} saleMap={saleMap} saleProfiles={saleProfiles} onAssign={assignContract} setPage={setPage} setViewContract={handleViewContract} onDelete={deleteContract} onDeleteMany={deleteContracts} onEdit={handleEditContract} />;
       case 'bbbg':         return <ContractListPage type="BBBG" refreshVersion={contractsVersion} customers={customers} sellers={sellers} saleMap={saleMap} saleProfiles={saleProfiles} onAssign={assignContract} setPage={setPage} setViewContract={handleViewContract} onDelete={deleteContract} onDeleteMany={deleteContracts} onEdit={handleEditContract} />;
@@ -767,10 +798,10 @@ export default function App() {
         )}
       >
         <Sidebar page={page} setPage={(p) => {
-          if (p === 'payment_request') { setPaymentRequestCustomerId(''); setPaymentRequestReqNo(null); setPaymentRequestBatchIds(null); }
+          if (p === 'payment_request') { setPaymentRequestCustomerId(''); setPaymentRequestReqNo(null); setPaymentRequestBatchIds(null); setPaymentRequestDnttId(null); setPaymentRequestReturnPage('cash_flow'); }
           if (p === 'fx_contract_payment_request') { setFxPaymentRequestCustomerId(''); setFxPaymentRequestReqNo(null); setFxPaymentRequestBatchIds(null); }
           setPage(p);
-        }} counts={counts} onLogout={handleLogout} isAdmin={isAdmin} canManageUsers={canManageUsers} />
+        }} counts={counts} onLogout={handleLogout} isAdmin={isAdmin} isHR={isHR} canManageUsers={canManageUsers} />
       </ErrorBoundary>
       {/* Trang "Hàng hóa theo hóa đơn" có tiêu đề bảng dính mép trên cửa sổ (sticky top-0) khi cuộn —
           overflow-auto ở <main> biến nó thành khung cuộn riêng (mà không bao giờ cuộn dọc vì cửa sổ
