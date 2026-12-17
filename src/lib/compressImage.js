@@ -20,16 +20,22 @@ function loadImage(blob) {
   });
 }
 
-export async function compressInvoiceImage(blob, mediaType) {
+// opts (ảnh ĐNTT dùng mức riêng, xem DNTT_IMAGE):
+//   maxSide / quality: cạnh dài tối đa + chất lượng JPEG
+//   convertAll: nhận cả ảnh định dạng khác (BMP, GIF tĩnh, AVIF…) và LUÔN đổi sang JPEG, kể cả khi không nhỏ hơn
+//               — để kho chỉ chứa JPG/PNG/WEBP. Trình duyệt không đọc được (VD ảnh HEIC trên Chrome) → trả ảnh gốc.
+export async function compressInvoiceImage(blob, mediaType, opts = {}) {
+  const { maxSide = MAX_SIDE, quality = QUALITY, convertAll = false } = opts;
   const original = { blob, mediaType };
-  // GIF (có thể là ảnh động) và loại lạ → không đụng.
-  if (!/^image\/(jpeg|png|webp)$/.test(mediaType)) return original;
+  const keepable = /^image\/(jpeg|png|webp)$/.test(mediaType);
+  // GIF (có thể là ảnh động) và loại lạ → không đụng (trừ khi convertAll).
+  if (!keepable && !(convertAll && /^image\//.test(mediaType || ''))) return original;
   try {
     // <img> tự xoay ảnh theo EXIF (ảnh chụp điện thoại) trên các trình duyệt hiện nay.
     const img = await loadImage(blob);
     const w0 = img.naturalWidth, h0 = img.naturalHeight;
     if (!w0 || !h0) return original;
-    const scale = Math.min(1, MAX_SIDE / Math.max(w0, h0));
+    const scale = Math.min(1, maxSide / Math.max(w0, h0));
     const w = Math.round(w0 * scale), h = Math.round(h0 * scale);
 
     const canvas = document.createElement('canvas');
@@ -41,11 +47,17 @@ export async function compressInvoiceImage(blob, mediaType) {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, w, h);
 
-    const out = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', QUALITY));
-    if (!out || out.size >= blob.size * MIN_SAVING) return original;
+    const out = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    if (!out) return original;
+    if (keepable && out.size >= blob.size * MIN_SAVING) return original;
     return { blob: out, mediaType: 'image/jpeg' };
   } catch (e) {
-    console.warn('Không nén được ảnh hóa đơn, dùng ảnh gốc:', e?.message);
+    console.warn('Không nén được ảnh, dùng ảnh gốc:', e?.message);
     return original;
   }
 }
+
+// Ảnh ĐNTT (ảnh thanh toán + ảnh mã QR): nén mạnh hơn ảnh hoá đơn. Đã thử 7 kiểu ảnh QR (chụp màn hình VietQR /
+// Alipay / WeChat, ảnh chụp camera xoay nghiêng, QR dày đặc chụp xa, ảnh đã cắt sẵn, màn hình máy tính) × 3 lần với
+// 2 bộ giải mã (jsQR, ZXing): mức 1400px / 75% quét được hết; ảnh chụp màn hình còn ~50–100 KB, ảnh camera ~190 KB.
+export const DNTT_IMAGE = { maxSide: 1400, quality: 0.75, convertAll: true };

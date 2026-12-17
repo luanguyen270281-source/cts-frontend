@@ -9,6 +9,7 @@ import { PaymentRequestPrint } from './PaymentRequestPrint';
 import { siblingBatchIds } from '../utils/paymentRequestGroup';
 import { api } from '../lib/api';
 import { buildSellerOptions } from '../utils/sellerOptions';
+import { DNTT_STATUSES, dnttStatusLabel, dnttStatusCls } from '../utils/dntt';
 
 const num = (v) => Number(v) || 0;
 const EMPTY_SET = new Set();
@@ -156,25 +157,27 @@ const excelColLetter = (n) => {
 const COLS = [
   { key: 'batch_code', label: 'Báo giá', type: 'text', w: 180, group1: 'Thông tin khách hàng' },
   { key: 'payment_request_no', label: 'Số đề nghị TT', type: 'text', w: 170, fromDntt: true, group1: 'Thông tin khách hàng' },
+  // Trạng thái duyệt của ĐNTT (chỉ đọc, lấy từ payment_requests theo request_id) — ngay sau Số ĐNTT, trước Mã khách
+  { key: 'dntt_status', label: 'Trạng thái duyệt', type: 'dnttStatus', w: 120, group1: 'Thông tin khách hàng' },
   { key: 'customer_code_display', label: 'Mã khách', type: 'customerCode', w: 100, group1: 'Thông tin khách hàng' },
   { key: 'customer_id', label: 'Tên xuất hóa đơn', type: 'customer', w: 180, fromDntt: true, group1: 'Thông tin khách hàng' },
   { key: 'seller_id', label: 'Cty thu tiền (bên bán)', type: 'seller', w: 200, fromDntt: true, group1: 'Công ty bán hàng' },
   { key: 'bank_account', label: 'Số tài khoản', type: 'text', w: 160, fromDntt: true, group1: 'Công ty bán hàng' },
   { key: 'bank_name', label: 'Ngân hàng', type: 'text', w: 180, fromDntt: true, group1: 'Công ty bán hàng' },
   { key: 'goods_desc', label: 'Diễn giải', type: 'text', w: 170, fromDntt: true, group1: 'Phải thu khách hàng' },
-  { key: 'amountVnd', label: 'Tiền hàng', type: 'computed', w: 125, formula: 'J×K', group1: 'Phải thu khách hàng', group2: 'VNĐ' },
+  { key: 'amountVnd', label: 'Tiền hàng', type: 'computed', w: 125, formula: 'K×L', group1: 'Phải thu khách hàng', group2: 'VNĐ' },
   { key: 'exchange_rate', label: 'Tỉ giá', type: 'number', w: 85, fromDntt: true, group1: 'Phải thu khách hàng', group2: 'Tệ' },
   { key: 'amount_cny', label: 'Số tệ (Tiền hàng tệ)', type: 'number', w: 120, fromDntt: true, group1: 'Phải thu khách hàng', group2: 'Tệ' },
   { key: 'factory_paid_date', label: 'Ngày chuyển xưởng', type: 'date', w: 150, group1: 'Phải thu khách hàng', group2: 'Tệ' },
   { key: 'tax_service_fee', label: 'Thuế + phí dịch vụ', type: 'number', w: 125, group1: 'Phải thu khách hàng' },
-  { key: 'invoice_amount', label: 'Tổng (= giá trị xuất hóa đơn)', type: 'computed', w: 200, formula: 'I+M', group1: 'Phải thu khách hàng' },
+  { key: 'invoice_amount', label: 'Tổng (= giá trị xuất hóa đơn)', type: 'computed', w: 200, formula: 'J+N', group1: 'Phải thu khách hàng' },
   { key: 'customer_paid_date', label: 'Ngày KH chuyển tiền', type: 'date', w: 150, fromDntt: true, group1: 'Đã thu khách hàng', group2: 'Lần 1' },
   { key: 'customer_paid_total', label: 'Tiền hàng', type: 'number', w: 125, fromDntt: true, group1: 'Đã thu khách hàng', group2: 'Lần 1' },
   { key: 'deposit_vnd', label: 'Tiền cọc (VNĐ)', type: 'number', w: 125, fromDntt: true, group1: 'Đã thu khách hàng', group2: 'Lần 1' },
   { key: 'customer_final_payment_date', label: 'Ngày KH chuyển tiền', type: 'date', w: 170, group1: 'Đã thu khách hàng', group2: 'Lần 2' },
   { key: 'actual_collected', label: 'Số tiền chuyển', type: 'number', w: 125, group1: 'Đã thu khách hàng', group2: 'Lần 2' },
-  { key: 'totalCustomerTransferred', label: 'Tổng', type: 'computed', w: 125, formula: 'P+Q+S', group1: 'Đã thu khách hàng' },
-  { key: 'diffAmount', label: 'Còn lại', type: 'computed', w: 125, formula: 'N-T', group1: 'Còn lại' },
+  { key: 'totalCustomerTransferred', label: 'Tổng', type: 'computed', w: 125, formula: 'Q+R+T', group1: 'Đã thu khách hàng' },
+  { key: 'diffAmount', label: 'Còn lại', type: 'computed', w: 125, formula: 'O-U', group1: 'Còn lại' },
   { key: 'note', label: 'Ghi chú', type: 'text', w: 160, group1: 'Ghi chú' },
   { key: 'sale_code_display', label: 'Mã Sale', type: 'saleInfo', w: 110 },
   { key: 'sale_name_display', label: 'Tên Sale', type: 'saleInfo', w: 160 },
@@ -310,7 +313,7 @@ const Cell = ({ col, value, onChange, onBlur, disabled }) => {
   return <input type="text" value={value ?? ''} disabled={disabled} onChange={e => onChange(e.target.value)} onBlur={onBlur} className={common} />;
 };
 
-export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdmin = false, saleProfiles = [], onSave, onDelete, initialCustomerFilter = '', onBack, onOpenPaymentRequest, isFxContract = false }) => {
+export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdmin = false, saleProfiles = [], onSave, onDelete, initialCustomerFilter = '', onBack, onOpenPaymentRequest, isFxContract = false, requestStatuses = {} }) => {
   const baseCols = (isFxContract ? COLS_FX : COLS).filter(c => isAdmin || c.type !== 'saleInfo'); // Hợp đồng ngoại thương dùng bộ cột rút gọn riêng; Mã/Tên Sale chỉ admin thấy
 
   // ── Cho phép KÉO GIÃN / THU HẸP độ rộng cột ─────────────────────────
@@ -359,6 +362,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
   const [customerFilter, setCustomerFilter] = useState(initialCustomerFilter);
   const [sellerFilter, setSellerFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState(''); // Trạng thái duyệt ĐNTT (chỉ Thanh toán hộ)
   const [drafts, setDrafts] = useState({}); // { [rowId]: { field: value } } — chỉnh sửa tạm trước khi lưu
   const [newRow, setNewRow] = useState(BLANK_ROW);
   const [selectedIds, setSelectedIds] = useState(new Set());
@@ -383,7 +387,8 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
   };
   const sellerLabel = (id) => sellers[id] ? sellers[id].companyName : (id || '—');
 
-  const merged = useMemo(() => batches.map(b => ({ ...b, ...(drafts[b.id] || {}) })), [batches, drafts]);
+  // dntt_status: trạng thái duyệt của ĐNTT chứa lô này ('' = ĐNTT cũ chưa áp dụng quy trình) — chỉ để hiển thị/lọc, không lưu
+  const merged = useMemo(() => batches.map(b => ({ ...b, ...(drafts[b.id] || {}), dntt_status: (b.request_id && requestStatuses[b.request_id]) || '' })), [batches, drafts, requestStatuses]);
 
   const filtered = merged.filter(b => {
     const s = search.trim().toLowerCase();
@@ -395,7 +400,8 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
     const matchCustomer = !customerFilter || b.customer_id === customerFilter;
     const matchSeller = !sellerFilter || b.seller_id === sellerFilter;
     const matchDate = !dateFilter || b.customer_paid_date === dateFilter;
-    return matchSearch && matchCustomer && matchSeller && matchDate;
+    const matchStatus = isFxContract || !statusFilter || b.dntt_status === statusFilter;
+    return matchSearch && matchCustomer && matchSeller && matchDate && matchStatus;
   }).sort((a, b) => {
     // Mới nhất lên đầu: ưu tiên ngày đề nghị (order_date), rồi tới thời gian tạo bản ghi (created_at)
     const da = a.order_date || a.customer_paid_date || '';
@@ -408,7 +414,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
     const computed = deriveComputed(row);
     const payload = { customer_id: row.customer_id || null, seller_id: row.seller_id || null };
     cols.forEach(c => {
-      if (c.type === 'computed' || c.type === 'customerCode' || c.type === 'saleInfo') return; // cột ảo chỉ để hiển thị, không phải cột thật trong Supabase
+      if (c.type === 'computed' || c.type === 'customerCode' || c.type === 'saleInfo' || c.type === 'dnttStatus') return; // cột ảo chỉ để hiển thị, không phải cột thật trong Supabase
       const v = row[c.key];
       if (CHECKBOX_KEYS.includes(c.key)) payload[c.key] = v ? 1 : 0;
       else if (NUMBER_KEYS.includes(c.key)) payload[c.key] = (v === '' || v === undefined || v === null) ? null : Number(v);
@@ -594,7 +600,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
   // Nếu số trang giảm (do lọc) mà trang hiện tại vượt quá, kéo về trang cuối
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [totalPages, page]);
   // Về trang 1 khi đổi bộ lọc/tìm kiếm
-  useEffect(() => { setPage(1); }, [search, customerFilter, sellerFilter, dateFilter]);
+  useEffect(() => { setPage(1); }, [search, customerFilter, sellerFilter, dateFilter, statusFilter]);
 
   // Dòng "gốc" của 1 nhóm Mã lô: tổng cộng dồn các cột tiền
   // (SUM_KEYS + các cột tự tính), các cột còn lại hiện giá trị chung nếu mọi dòng con giống nhau, ngược lại hiện "—".
@@ -717,6 +723,9 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
             const same = commonValue('seller_id');
             const label = same ? (sellers[same] ? (sellers[same].shortName ? `[${sellers[same].shortName}] ${sellers[same].companyName}` : sellers[same].companyName) : same) : null;
             content = label ? <span className="whitespace-normal break-words leading-snug">{label}</span> : <span className="text-gray-400">—</span>;
+          } else if (col.type === 'dnttStatus') {
+            const same = commonValue('dntt_status');
+            content = same ? <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${dnttStatusCls(same)}`}>{dnttStatusLabel(same)}</span> : <span className="text-gray-400">—</span>;
           } else if (col.key === 'customer_code_display') {
             const same = commonValue('customer_id');
             content = same ? <span className="text-gray-500">{same}</span> : <span className="text-gray-400">—</span>;
@@ -821,6 +830,13 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
               </td>
             );
           }
+          if (col.type === 'dnttStatus') {
+            return (
+              <td key={col.key} style={{ minWidth: col.w, whiteSpace: "nowrap" }} className="border-r border-gray-100 px-2 py-1.5 text-sm">
+                {row.dntt_status ? <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${dnttStatusCls(row.dntt_status)}`}>{dnttStatusLabel(row.dntt_status)}</span> : ''}
+              </td>
+            );
+          }
           if (col.type === 'customerCode') {
             return (
               <td key={col.key} style={{ minWidth: col.w, whiteSpace: "nowrap" }} className="border-r border-gray-100 px-2 py-1.5 text-sm text-gray-500">
@@ -922,7 +938,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
         {!isNew && (
           <td className={`sticky right-0 px-2 border-l border-gray-200 whitespace-nowrap ${isChild ? 'bg-white' : 'bg-yellow-50'}`}>
             {saving === row.id && <span className="text-xs text-blue-500 mr-2">Đang lưu...</span>}
-            <button onClick={() => onDelete(row.id)} className="text-red-500 hover:text-red-700 text-xs">Xóa</button>
+            <button onClick={() => Promise.resolve(onDelete(row.id)).catch(e => alert('Không xoá được: ' + e.message))} className="text-red-500 hover:text-red-700 text-xs">Xóa</button>
           </td>
         )}
         {isNew && <td className="sticky right-0 bg-blue-50/40 px-2 border-l border-gray-200"></td>}
@@ -942,6 +958,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
         let val;
         if (col.type === 'computed') val = computedMap[col.key];
         else if (col.type === 'customerCode') val = row.customer_id;
+        else if (col.type === 'dnttStatus') val = dnttStatusLabel(row.dntt_status);
         else if (col.type === 'customer') val = customerDisplayLabel(row);
         else if (col.type === 'seller') val = sellerLabel(row.seller_id);
         else if (col.type === 'saleInfo') {
@@ -1003,6 +1020,13 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
         <input type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)}
           className="border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-300" />
         {dateFilter && <button onClick={() => setDateFilter('')} className="text-xs text-gray-400 hover:text-gray-600 underline">Bỏ lọc ngày</button>}
+        {!isFxContract && (
+          <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} title="Trạng thái duyệt ĐNTT"
+            className="border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white min-w-[180px] focus:outline-none focus:ring-2 focus:ring-blue-300">
+            <option value="">Tất cả trạng thái duyệt</option>
+            {DNTT_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+          </select>
+        )}
       </div>
 
       <div className="flex items-center gap-4 mb-3 text-xs px-6 flex-wrap">

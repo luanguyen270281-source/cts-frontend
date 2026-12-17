@@ -6,6 +6,22 @@ import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionVal
 import { SearchableSelect } from '../components/SearchableSelect';
 import { api } from '../lib/api';
 import { buildSellerOptions } from '../utils/sellerOptions';
+import {
+  DNTT_CLASSIFICATIONS, DNTT_EDITABLE, dnttStatusLabel, dnttStatusCls, LEGACY_LABEL, fmtDateTimeVN, HISTORY_ACTION_LABEL,
+} from '../utils/dntt';
+
+const newUUID = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+
+// Link xem ảnh (ảnh thanh toán / QR) — dùng <a> (không phải <button>) để vẫn bấm xem được khi form bị khoá
+const ViewFileLink = ({ file, children }) => (
+  <a href="#" className="text-blue-600 hover:underline"
+    onClick={async (e) => {
+      e.preventDefault();
+      const w = window.open('', '_blank');
+      try { const url = await api.dnttFileUrl(file.path); if (w) w.location.href = url; else window.open(url, '_blank'); }
+      catch (err) { if (w) w.close(); alert('Không mở được ảnh: ' + err.message); }
+    }}>{children}</a>
+);
 
 const PRINT_STYLE = `
   @page { size: A4 portrait; margin: 12mm 15mm 12mm 25mm; }
@@ -36,7 +52,8 @@ const fmtDateVN = (d) => {
 };
 
 const blankVoucherRow = () => ({ id: null, dienGiai: '', ctsPhaiThu: '', daThuKhach: '', tyGiaRow: '', tienHangRow: '' });
-const blankFxRow = () => ({ id: null, noiDung: '', tyGia: '', soTe: '' });
+// tenChuTK / stk / qr: chỉ Thanh toán hộ dùng (cột riêng trên cash_flow_batches), không in ra giấy
+const blankFxRow = () => ({ id: null, noiDung: '', tyGia: '', soTe: '', tenChuTK: '', stk: '', qr: null });
 
 // Ô nhập số hiển thị có dấu chấm phân cách hàng nghìn (VD: 1.000.000) ngay khi gõ.
 // allowDecimal=true (dùng cho Số tệ) cho phép gõ cả số thập phân, không tự format dấu phân cách khi đang gõ.
@@ -84,6 +101,8 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
   // Tên/thông tin hiển thị: nếu đã chọn 1 nhánh cụ thể thì dùng đúng tên của nhánh đó, không phải tên gốc.
   const displayCustomerName = selectedBranch?.companyName || customer?.companyName || '';
   const isFx = docLabel === 'Hợp Đồng Ngoại Thương'; // các thay đổi riêng chỉ áp dụng cho luồng này, không đụng tới ĐNTT Thanh Toán Hộ
+  // Quy trình duyệt ĐNTT (trạng thái, Phân loại, ảnh thanh toán, Tên chủ TK/STK/QR, lịch sử) — CHỈ Thanh toán hộ
+  const isTTH = docLabel === 'Thanh Toán Hộ';
   // Nếu mở từ 1 dòng/nhóm cụ thể (bấm vào số ở bảng Theo dõi), CHỈ lấy đúng các lô có ID nằm trong batchIds —
   // xác định chính xác theo ID, KHÔNG so khớp theo giá trị Số đề nghị TT nữa (vì 2 đề nghị khác nhau vẫn có thể
   // trùng số — nếu lọc theo số sẽ gộp nhầm, sửa 1 đề nghị lại làm nhảy số đề nghị kia).
@@ -115,6 +134,54 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
   // và giữ nguyên request_id chung của các lô cùng 1 đề nghị.
   const loadedRef = useRef({ note: '', date: '', requestId: null });
 
+  // ── Quy trình duyệt (Thanh toán hộ) ──
+  // Mã ĐNTT cố định ngay từ lúc mở (để tải ảnh lên đúng thư mục trước khi lưu); ĐNTT có sẵn thì dùng request_id cũ.
+  const [dnttId, setDnttId] = useState(() => batchesOfCustomer.find(b => b.request_id)?.request_id || newUUID());
+  const [header, setHeader] = useState(null);         // dòng payment_requests (null = ĐNTT mới / ĐNTT cũ chưa áp dụng)
+  const [headerLoaded, setHeaderLoaded] = useState(!isTTH);
+  const [classification, setClassification] = useState('');
+  const [paymentImages, setPaymentImages] = useState([]); // [{ path, mediaType, name }]
+  const [history, setHistory] = useState([]);
+  const [uploading, setUploading] = useState(false);
+  const [flash, setFlash] = useState('');
+  const savedFilesRef = useRef(new Set());              // ảnh đang được lưu trong DB — bỏ khỏi form thì xoá khi Lưu
+  const pendingFilesRef = useRef(new Set());            // ảnh vừa tải lên kho nhưng CHƯA Lưu vào ĐNTT
+  // Bỏ ảnh chưa Lưu (✕, thay ảnh, xoá dòng, Tạo ĐNTT mới, rời màn hình) → xoá luôn khỏi kho, không để lại file thừa.
+  // Ảnh ĐÃ Lưu thì không xoá ở đây: chỉ xoá khi bấm Lưu (không Lưu = giữ nguyên như cũ).
+  const discardPending = (paths) => {
+    const list = paths.filter(p => p && pendingFilesRef.current.has(p));
+    if (!list.length) return;
+    list.forEach(p => pendingFilesRef.current.delete(p));
+    api.removeDnttFiles(list);
+  };
+  useEffect(() => () => discardPending([...pendingFilesRef.current]), []); // rời màn hình / đóng form
+  const hadBatchesAtOpen = useRef(batchesOfCustomer.length > 0);
+  const status = header?.status || null;
+  const locked = isTTH && !!status && !DNTT_EDITABLE.includes(status);
+  const isLegacy = isTTH && headerLoaded && !header && hadBatchesAtOpen.current;
+  // Quy trình duyệt chỉ áp dụng cho ĐNTT tạo SAU khi bản này lên web (BA chốt Q07). ĐNTT cũ (đã có lô, chưa có dòng
+  // payment_requests) giữ nguyên như trước: nút "Lưu và In", không Phân loại / ảnh / Tên chủ TK–STK–QR, không gửi duyệt.
+  const wf = isTTH && !isLegacy;
+
+  const reloadWorkflow = async (id = dnttId) => {
+    if (!isTTH) return;
+    try {
+      const [h, hist] = await Promise.all([api.getPaymentRequest(id), api.dnttHistory(id)]);
+      setHeader(h);
+      setHistory(hist);
+      if (h) {
+        setClassification(h.classification || '');
+        setPaymentImages(Array.isArray(h.payment_images) ? h.payment_images : []);
+        (h.payment_images || []).forEach(f => savedFilesRef.current.add(f.path));
+      }
+    } catch (e) {
+      console.error('Không tải được trạng thái ĐNTT:', e.message);
+    } finally {
+      setHeaderLoaded(true);
+    }
+  };
+  useEffect(() => { reloadWorkflow(dnttId); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [dnttId]);
+
   // Nếu mở kèm sẵn danh sách lô của khách (đến từ nút "In DNTT" hoặc bấm số đề nghị) — dựng lại ĐÚNG giấy đề nghị:
   // mỗi lô có thể chứa 1 dòng chứng từ, 1 dòng ngoại tệ, hoặc cả hai; 2 bảng được dựng riêng, mỗi dòng nhớ id lô của nó.
   useEffect(() => {
@@ -122,7 +189,8 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
       // Lô có "phần chứng từ" khi có số tiền chứng từ (lưu chứng từ luôn ghi deposit_vnd/customer_paid_total ≠ null).
       // KHÔNG dựa vào goods_desc: lô chỉ có ngoại tệ (dòng ngoại tệ thừa) cũng từng bị lưu nội dung vào goods_desc —
       // nếu coi đó là dòng chứng từ thì 1 đơn có 3 khoản sẽ "tự chia thành 3 dòng chứng từ" mỗi lần mở lại.
-      const hasFxPart = (b) => isFx ? !!(b.fx_content || b.fx_exchange_rate != null || b.amount_cny != null) : !!(b.fx_content || b.exchange_rate != null || b.amount_cny != null);
+      const hasFxPart = (b) => isFx ? !!(b.fx_content || b.fx_exchange_rate != null || b.amount_cny != null)
+        : !!(b.fx_content || b.exchange_rate != null || b.amount_cny != null || b.fx_account_name || b.fx_account_no || b.fx_qr);
       // Lô cũ chỉ có mô tả (không số tiền, không ngoại tệ) vẫn là dòng chứng từ, không được ẩn đi.
       const hasVoucherPart = (b) => b.deposit_vnd != null || b.customer_paid_total != null || b.voucher_exchange_rate != null || b.voucher_amount_fx != null
         || (!hasFxPart(b) && !!b.goods_desc);
@@ -137,7 +205,9 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
       const fRows = batchesOfCustomer.filter(hasFxPart).map(b => ({
         id: b.id, noiDung: (b.fx_content || '') || fxOnlyContent(b),
         tyGia: isFx ? (b.fx_exchange_rate ?? '') : (b.exchange_rate ?? ''), soTe: b.amount_cny ?? '',
+        tenChuTK: b.fx_account_name || '', stk: b.fx_account_no || '', qr: b.fx_qr || null,
       }));
+      fRows.forEach(r => { if (r.qr?.path) savedFilesRef.current.add(r.qr.path); });
       setVoucherRows(vRows.length ? vRows : [blankVoucherRow()]);
       setFxRows(fRows.length ? fRows : [blankFxRow()]);
       const firstBank = batchesOfCustomer.find(b => b.bank_account);
@@ -204,6 +274,7 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
   const removeFxRow = (idx) => {
     const target = fxRows[idx];
     if (target?.id) setRemovedF(ids => [...ids, target.id]);
+    discardPending([target?.qr?.path]);
     setFxRows(rows => rows.filter((_, i) => i !== idx));
   };
 
@@ -227,7 +298,82 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
     if (!w) alert('Trình duyệt đang chặn cửa sổ bật lên (popup) nên sẽ chỉ lưu, không in. Cho phép popup cho trang này rồi bấm lại nếu cần in.');
     const ok = await saveToSystemCore();
     if (w) { if (ok) printInto(w, content); else w.close(); }
-    if (ok) resetAfterSave();
+    // ĐNTT cũ (Thanh toán hộ): lưu xong về form trống là ĐNTT mới → áp dụng quy trình duyệt
+    if (ok) (isTTH ? startNewTTH() : resetAfterSave());
+  };
+
+  // ── Thanh toán hộ: 3 nút In / Lưu / Lưu và gửi duyệt (thay cho "Lưu và In") ──
+  // Lưu: giữ trạng thái (Dự thảo / Từ chối), form vẫn mở để xem trạng thái + gửi duyệt tiếp.
+  const handleSaveTTH = async () => {
+    const ok = await saveToSystemCore();
+    if (ok) setFlash(`✅ Đã lưu — trạng thái: ${dnttStatusLabel(status || 'draft')}.`);
+  };
+  // Lưu và gửi duyệt: lưu dữ liệu mới rồi chuyển Chờ duyệt (database kiểm tra quyền + trạng thái)
+  const handleSubmitTTH = async () => {
+    const ok = await saveToSystemCore();
+    if (!ok) return;
+    try {
+      await api.dnttSubmit(dnttId);
+      // Tải lại trạng thái TRƯỚC khi báo, để lúc hiện thông báo thì form đã khoá
+      await reloadWorkflow();
+      setFlash('✅ Đã gửi duyệt — trạng thái: Chờ duyệt. ĐNTT bị khoá cho tới khi Kế toán phản hồi.');
+    } catch (err) {
+      alert('Đã lưu nhưng CHƯA gửi duyệt được: ' + err.message);
+      await reloadWorkflow();
+    }
+  };
+  // In: chỉ in giấy ĐNTT đang hiện trên màn hình, không lưu, không đổi trạng thái
+  const handlePrintOnly = () => {
+    const w = window.open('', '_blank');
+    if (!w) return alert('Trình duyệt đang chặn cửa sổ bật lên (popup). Cho phép popup cho trang này rồi bấm lại.');
+    printInto(w, document.getElementById('dntt-print-zone').innerHTML);
+  };
+
+  // Ảnh thanh toán: tải lên ngay khi chọn (nén trước), chỉ ghi vào ĐNTT khi bấm Lưu.
+  // Chọn nhiều ảnh mà 1 ảnh lỗi: các ảnh đã tải được vẫn giữ (không bỏ rơi file trong kho), báo lỗi ảnh hỏng.
+  const addPaymentImages = async (files) => {
+    if (!files?.length) return;
+    setUploading(true);
+    const added = [];
+    const errors = [];
+    for (const f of files) {
+      try {
+        const up = await api.uploadDnttFile(dnttId, 'pay', f);
+        pendingFilesRef.current.add(up.path);
+        added.push(up);
+      } catch (err) { errors.push(err.message); }
+    }
+    if (added.length) setPaymentImages(list => [...list, ...added]);
+    if (errors.length) alert(errors.join('\n'));
+    setUploading(false);
+  };
+  const removePaymentImage = (path) => {
+    setPaymentImages(list => list.filter(x => x.path !== path));
+    discardPending([path]);
+  };
+  const setFxQr = async (idx, file) => {
+    if (!file) return;
+    setUploading(true);
+    try {
+      const qr = await api.uploadDnttFile(dnttId, 'qr', file);
+      pendingFilesRef.current.add(qr.path);
+      discardPending([fxRows[idx]?.qr?.path]); // thay ảnh QR chưa Lưu → xoá ảnh cũ
+      setFxField(idx, 'qr', qr);
+    } catch (err) { alert(err.message); }
+    setUploading(false);
+  };
+  const removeFxQr = (idx) => {
+    discardPending([fxRows[idx]?.qr?.path]);
+    setFxField(idx, 'qr', null);
+  };
+
+  const startNewTTH = () => {
+    discardPending([...pendingFilesRef.current]); // ảnh của ĐNTT đang soạn mà chưa Lưu
+    resetAfterSave();
+    setHeader(null); setHistory([]); setClassification(''); setPaymentImages([]); setFlash('');
+    savedFilesRef.current = new Set();
+    hadBatchesAtOpen.current = false;
+    setDnttId(newUUID());
   };
 
   const resetAfterSave = () => {
@@ -247,7 +393,8 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
 
   // Có dữ liệu thật ở dòng chứng từ / dòng ngoại tệ không (dòng trống hoàn toàn thì bỏ qua).
   const hasVoucherData = (r) => !!(num(r.ctsPhaiThu) || num(r.daThuKhach) || r.dienGiai.trim() || r.tyGiaRow !== '' || r.tienHangRow !== '');
-  const hasFxData = (r) => !!(num(r.tyGia) || num(r.soTe) || r.noiDung.trim());
+  const hasFxData = (r) => !!(num(r.tyGia) || num(r.soTe) || r.noiDung.trim()
+    || (wf && ((r.tenChuTK || '').trim() || (r.stk || '').trim() || r.qr)));
 
   // Trả về true nếu lưu thành công (KHÔNG tự reset — để caller quyết định)
   // Mỗi LÔ (bản ghi) chứa tối đa 1 dòng chứng từ + 1 dòng ngoại tệ. Dòng đã có sẵn giữ NGUYÊN lô của nó (theo id),
@@ -255,6 +402,10 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
   const saveToSystemCore = async () => {
     if (!customerId) { alert('Vui lòng chọn khách hàng trước khi lưu.'); return false; }
     if (!requestNoInput.trim()) { alert('Vui lòng nhập Số đề nghị TT trước khi lưu.'); return false; }
+    if (wf && locked) { alert(`ĐNTT đang ở trạng thái "${dnttStatusLabel(status)}", không sửa được.`); return false; }
+    if (wf && !classification) { alert('Vui lòng chọn Phân loại (Đơn hàng mới / Công nợ cũ) trước khi lưu.'); return false; }
+    if (wf && uploading) { alert('Ảnh đang tải lên, vui lòng đợi xong rồi Lưu.'); return false; }
+    setFlash('');
 
     const lots = new Map(); // id lô -> { id, v, f }
     const ensureLot = (id) => { if (!lots.has(id)) lots.set(id, { id, v: null, f: null }); return lots.get(id); };
@@ -280,12 +431,25 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
     if (toDelete.length > 0 && onDelete && !confirm(`Lưu sẽ xoá ${toDelete.length} lô hàng đã bị bỏ khỏi đề nghị này. Thao tác không thể hoàn tác. Tiếp tục?`)) return false;
 
     setSaving(true);
+    // Từ lúc bắt đầu ghi, ảnh đang dùng có thể đã nằm trong DB (lưu lỗi giữa chừng) → thôi coi là "chưa Lưu",
+    // để rời màn hình không xoá nhầm. Nếu thật ra không được lưu thì script dọn định kỳ sẽ xoá sau.
+    if (wf) [...paymentImages.map(f => f.path), ...fxRows.map(r => r.qr?.path)].forEach(p => {
+      if (p && pendingFilesRef.current.delete(p)) savedFilesRef.current.add(p);
+    });
     const savedRequestNo = requestNoInput.trim();
     // Hợp đồng ngoại thương: mọi lô cùng 1 đề nghị chia sẻ 1 request_id để về sau mở lại ĐỦ cả giấy.
-    if (!loadedRef.current.requestId) loadedRef.current.requestId = (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    if (!loadedRef.current.requestId) loadedRef.current.requestId = dnttId;
     const noteChanged = note !== loadedRef.current.note;
     const dateChanged = requestDate !== loadedRef.current.date;
+    // Thông tin chung ĐNTT (Thanh toán hộ) — ĐNTT đã có: lưu TRƯỚC (database chặn nếu đã bị khoá, chưa đụng lô nào);
+    // ĐNTT mới / ĐNTT cũ lưu lần đầu: lưu SAU các lô (để người tạo ĐNTT = người tạo các lô).
+    const saveHeader = () => api.dnttSaveHeader({
+      id: loadedRef.current.requestId, customerId, branchTaxCode: selectedBranch?.id || null, sellerId,
+      requestNo: savedRequestNo, requestDate, classification,
+      ctsPhaiThu: totalPhaiThu, daThu: totalThuKhach, chenhLech, paymentImages,
+    });
     try {
+      if (wf && header) await saveHeader();
       for (const l of toSave) {
         const { v, f } = l;
         const payload = {
@@ -315,6 +479,11 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
           } : {
             exchange_rate: f ? num(f.tyGia) : null,
           }),
+          ...(wf ? {
+            fx_account_name: f && (f.tenChuTK || '').trim() ? f.tenChuTK.trim() : null,
+            fx_account_no: f && (f.stk || '').trim() ? f.stk.trim() : null,
+            fx_qr: f?.qr || null,
+          } : {}),
         };
         // "Tổng tiền tệ quy đổi" còn sửa tay được ở bảng theo dõi — chỉ ghi lại khi dòng mới/đổi số/đã bỏ dòng, tránh ghi đè số đã sửa
         if (isFx && (!v || !v.id || String(v.daThuKhach) !== v.orig)) {
@@ -333,6 +502,17 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
       }
       if (toDelete.length > 0 && onDelete) {
         for (const id of toDelete) { await onDelete(id, { skipConfirm: true }); }
+      }
+      if (wf) {
+        if (!header) await saveHeader();
+        // Ảnh đã lưu trước đây (hoặc vừa tải) mà nay không còn trong ĐNTT → xoá file (không chặn nếu lỗi)
+        const nowUsed = new Set([...paymentImages.map(f => f.path), ...fxRows.filter(r => r.qr?.path && hasFxData(r)).map(r => r.qr.path)]);
+        const unused = [...new Set([...savedFilesRef.current, ...pendingFilesRef.current])].filter(p => !nowUsed.has(p));
+        await api.removeDnttFiles(unused);
+        savedFilesRef.current = nowUsed;
+        pendingFilesRef.current = new Set();
+        loadedRef.current.note = note; loadedRef.current.date = requestDate;
+        await reloadWorkflow(loadedRef.current.requestId);
       }
       return true;
     } catch (err) {
@@ -367,19 +547,64 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
           <h1 className="text-xl font-bold text-gray-800">🧾 Giấy Đề Nghị Thanh Toán{docLabel ? ` (${docLabel})` : ''} {customerId && requestNoInput ? `#${requestNoInput}` : ''}{customer ? ` — ${displayCustomerName}` : ''}</h1>
         </div>
         <div className="flex gap-2">
-          <button onClick={handleSaveAndPrint} disabled={saving || !customerId}
-            className="bg-green-600 text-white px-5 py-2 rounded-lg text-sm hover:bg-green-700 disabled:opacity-50 font-medium">
-            {saving ? '⏳ Đang lưu...' : '💾🖨️ Lưu và In'}
-          </button>
+          {isTTH && onSelectCustomer && (header || hadBatchesAtOpen.current) && (
+            <button onClick={startNewTTH} disabled={saving} className="border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm hover:bg-gray-50">+ Tạo ĐNTT mới</button>
+          )}
+          {wf ? (
+            <>
+              <button onClick={handlePrintOnly} disabled={!customerId}
+                className="border border-gray-300 text-gray-700 px-4 py-2 rounded-lg text-sm hover:bg-gray-50 disabled:opacity-50 font-medium">🖨️ In</button>
+              <button onClick={handleSaveTTH} disabled={saving || uploading || !customerId || locked || !headerLoaded}
+                className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-blue-700 disabled:opacity-50 font-medium">
+                {saving ? '⏳ Đang lưu...' : '💾 Lưu'}
+              </button>
+              <button onClick={handleSubmitTTH} disabled={saving || uploading || !customerId || locked || !headerLoaded}
+                className="bg-green-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-green-700 disabled:opacity-50 font-medium">
+                📤 Lưu và gửi duyệt
+              </button>
+            </>
+          ) : (
+            <button onClick={handleSaveAndPrint} disabled={saving || !customerId}
+              className="bg-green-600 text-white px-5 py-2 rounded-lg text-sm hover:bg-green-700 disabled:opacity-50 font-medium">
+              {saving ? '⏳ Đang lưu...' : '💾🖨️ Lưu và In'}
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="bg-white border border-gray-200 rounded-xl p-6 space-y-5 no-print">
-        {!!onSelectCustomer && (
-          <div className="max-w-sm">
-            <SearchableSelect label="Tên xuất hóa đơn" required value={encodeCustomerOptionValue(customerId, branchIndex)}
-              onChange={(v) => { const { customerId: id, branchIndex: bi } = parseCustomerOptionValue(v); setCustomerId(id); setBranchIndex(bi); onSelectCustomer?.(id); }}
-              placeholder="-- Chọn khách hàng --" options={customerOptions} />
+      {isTTH && (
+        <div className="-mt-4 mb-4 flex items-center gap-2 flex-wrap text-sm no-print">
+          <span className="text-gray-500">Trạng thái duyệt:</span>
+          {!headerLoaded ? <span className="text-gray-400">Đang tải...</span>
+            : status ? <span className={`px-2 py-0.5 rounded font-medium ${dnttStatusCls(status)}`}>{dnttStatusLabel(status)}</span>
+            : isLegacy ? <span className="px-2 py-0.5 rounded bg-gray-50 text-gray-500" title="ĐNTT tạo trước khi có quy trình duyệt: sửa, Lưu và In như trước.">{LEGACY_LABEL}</span>
+            : <span className={`px-2 py-0.5 rounded font-medium ${dnttStatusCls('draft')}`}>{dnttStatusLabel('draft')}</span>}
+          {locked && <span className="text-xs text-gray-500">🔒 Không sửa được ở trạng thái này{status === 'kt3' || status === 'paid' ? '' : ' — nếu cần sửa, nhờ Kế toán từ chối'}.</span>}
+          {status === 'rejected' && <span className="text-xs text-red-600">Xem lý do từ chối ở Lịch sử duyệt phía dưới, sửa rồi bấm "Lưu và gửi duyệt".</span>}
+          {flash && <span className="text-xs text-emerald-700">{flash}</span>}
+        </div>
+      )}
+
+      <fieldset disabled={locked} className="bg-white border border-gray-200 rounded-xl p-6 space-y-5 no-print min-w-0 w-full">
+        {(!!onSelectCustomer || (wf && customerId)) && (
+          <div className="flex gap-4 flex-wrap items-end">
+            {!!onSelectCustomer && (
+              <div className="w-full max-w-sm">
+                <SearchableSelect label="Tên xuất hóa đơn" required value={encodeCustomerOptionValue(customerId, branchIndex)}
+                  onChange={(v) => { const { customerId: id, branchIndex: bi } = parseCustomerOptionValue(v); setCustomerId(id); setBranchIndex(bi); onSelectCustomer?.(id); }}
+                  placeholder="-- Chọn khách hàng --" options={customerOptions} />
+              </div>
+            )}
+            {wf && customerId && (
+              <div className="w-56">
+                <label className="block text-xs font-medium text-gray-600 mb-1">Phân loại<span className="text-red-500 ml-0.5">*</span></label>
+                <select value={classification} onChange={e => setClassification(e.target.value)}
+                  className={`w-full border rounded-lg px-3 py-2 text-sm bg-white ${classification ? 'border-gray-300' : 'border-red-300'}`}>
+                  <option value=""></option>
+                  {DNTT_CLASSIFICATIONS.map(c => <option key={c.value} value={c.value}>{c.label}</option>)}
+                </select>
+              </div>
+            )}
           </div>
         )}
 
@@ -496,23 +721,68 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
             <label className="text-xs font-semibold text-gray-600 uppercase">Thanh toán ngoại tệ cho khách (nếu trả qua tài khoản Trung Quốc)</label>
             <button onClick={addFxRow} className="text-blue-600 hover:text-blue-800 text-sm">+ Thêm dòng</button>
           </div>
-          <div className="grid grid-cols-12 gap-2 mb-1 px-1">
-            <label className="col-span-6 text-xs text-gray-500">Nội dung / tài khoản nhận</label>
-            <label className="col-span-2 text-xs text-gray-500">Tỷ giá</label>
-            <label className="col-span-2 text-xs text-gray-500">Số tệ</label>
-            <label className="col-span-2 text-xs text-gray-500">Thành tiền (tự tính)</label>
-          </div>
-          <div className="space-y-2">
-            {fxRows.map((r, i) => (
-              <div key={i} className="grid grid-cols-12 gap-2 items-center">
-                <input value={r.noiDung} onChange={e => setFxField(i, 'noiDung', e.target.value)} className="col-span-6 border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
-                <MoneyInput value={r.tyGia} onChange={v => setFxField(i, 'tyGia', v)} allowDecimal className="col-span-2 border border-gray-300 rounded-lg px-2 py-1.5 text-sm text-right" />
-                <MoneyInput value={r.soTe} onChange={v => setFxField(i, 'soTe', v)} allowDecimal className="col-span-2 border border-gray-300 rounded-lg px-2 py-1.5 text-sm text-right" />
-                <div className="col-span-1 text-sm text-gray-500 text-right pr-1">{fmtNum(fxThanhTien(r))}</div>
-                <button onClick={() => removeFxRow(i)} className="col-span-1 text-red-500 hover:text-red-700 text-sm">✕</button>
+          {wf ? (
+            // Thanh toán hộ: thêm Tên chủ TK / STK / Mã QR (không bắt buộc, KHÔNG in ra giấy) giữa Nội dung và Tỷ giá
+            <>
+              <div className="grid grid-cols-12 gap-2 mb-1 px-1">
+                <label className="col-span-3 text-xs text-gray-500">Nội dung / tài khoản nhận</label>
+                <label className="col-span-2 text-xs text-gray-500">Tên chủ TK</label>
+                <label className="col-span-2 text-xs text-gray-500">STK</label>
+                <label className="col-span-1 text-xs text-gray-500">Mã QR</label>
+                <label className="col-span-1 text-xs text-gray-500">Tỷ giá</label>
+                <label className="col-span-1 text-xs text-gray-500">Số tệ</label>
+                <label className="col-span-1 text-xs text-gray-500 whitespace-nowrap">Thành tiền</label>
               </div>
-            ))}
-          </div>
+              <div className="space-y-2">
+                {fxRows.map((r, i) => (
+                  <div key={r.id || `new-${i}`} className="grid grid-cols-12 gap-2 items-center">
+                    <input value={r.noiDung} onChange={e => setFxField(i, 'noiDung', e.target.value)} className="col-span-3 border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
+                    <input value={r.tenChuTK || ''} onChange={e => setFxField(i, 'tenChuTK', e.target.value)} className="col-span-2 border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
+                    <input value={r.stk || ''} onChange={e => setFxField(i, 'stk', e.target.value)} inputMode="numeric" className="col-span-2 border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
+                    <div className="col-span-1 text-xs flex items-center gap-1 min-w-0">
+                      {r.qr ? (
+                        <>
+                          <ViewFileLink file={r.qr}>Xem QR</ViewFileLink>
+                          {!locked && <button type="button" onClick={() => removeFxQr(i)} className="text-red-400 hover:text-red-600" title="Bỏ ảnh QR">✕</button>}
+                        </>
+                      ) : !locked && (
+                        <label className="text-blue-600 hover:underline cursor-pointer whitespace-nowrap">
+                          {uploading ? '...' : '+ Ảnh'}
+                          <input type="file" accept="image/*" className="hidden" onChange={e => { setFxQr(i, e.target.files?.[0]); e.target.value = ''; }} />
+                        </label>
+                      )}
+                    </div>
+                    <MoneyInput value={r.tyGia} onChange={v => setFxField(i, 'tyGia', v)} allowDecimal className="col-span-1 border border-gray-300 rounded-lg px-2 py-1.5 text-sm text-right" />
+                    <MoneyInput value={r.soTe} onChange={v => setFxField(i, 'soTe', v)} allowDecimal className="col-span-1 border border-gray-300 rounded-lg px-2 py-1.5 text-sm text-right" />
+                    <div className="col-span-1 flex items-center justify-between gap-1">
+                      <span className="text-sm text-gray-500 text-right truncate" title={fmtNum(fxThanhTien(r))}>{fmtNum(fxThanhTien(r))}</span>
+                      <button onClick={() => removeFxRow(i)} className="text-red-500 hover:text-red-700 text-sm">✕</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-12 gap-2 mb-1 px-1">
+                <label className="col-span-6 text-xs text-gray-500">Nội dung / tài khoản nhận</label>
+                <label className="col-span-2 text-xs text-gray-500">Tỷ giá</label>
+                <label className="col-span-2 text-xs text-gray-500">Số tệ</label>
+                <label className="col-span-2 text-xs text-gray-500">Thành tiền (tự tính)</label>
+              </div>
+              <div className="space-y-2">
+                {fxRows.map((r, i) => (
+                  <div key={i} className="grid grid-cols-12 gap-2 items-center">
+                    <input value={r.noiDung} onChange={e => setFxField(i, 'noiDung', e.target.value)} className="col-span-6 border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
+                    <MoneyInput value={r.tyGia} onChange={v => setFxField(i, 'tyGia', v)} allowDecimal className="col-span-2 border border-gray-300 rounded-lg px-2 py-1.5 text-sm text-right" />
+                    <MoneyInput value={r.soTe} onChange={v => setFxField(i, 'soTe', v)} allowDecimal className="col-span-2 border border-gray-300 rounded-lg px-2 py-1.5 text-sm text-right" />
+                    <div className="col-span-1 text-sm text-gray-500 text-right pr-1">{fmtNum(fxThanhTien(r))}</div>
+                    <button onClick={() => removeFxRow(i)} className="col-span-1 text-red-500 hover:text-red-700 text-sm">✕</button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
         </div>
         )}
 
@@ -522,7 +792,28 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
           <input value={note} onChange={e => setNote(e.target.value)} className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm" />
         </div>
         )}
-      </div>
+
+        {wf && customerId && (
+        <div>
+          <label className="block text-xs text-gray-500 mb-1">Ảnh thanh toán (không bắt buộc, chọn được nhiều ảnh — bấm tên ảnh để xem)</label>
+          <div className="flex items-center gap-3 flex-wrap">
+            {paymentImages.map((f, i) => (
+              <span key={f.path} className="inline-flex items-center gap-1 border border-gray-200 rounded-lg px-2 py-1 text-xs bg-gray-50">
+                🖼️ <ViewFileLink file={f}>{f.name || `Ảnh ${i + 1}`}</ViewFileLink>
+                {!locked && <button type="button" onClick={() => removePaymentImage(f.path)} className="text-red-400 hover:text-red-600 ml-1" title="Bỏ ảnh này">✕</button>}
+              </span>
+            ))}
+            {paymentImages.length === 0 && locked && <span className="text-xs text-gray-400">Không có ảnh</span>}
+            {!locked && (
+              <label className="text-sm text-blue-600 hover:underline cursor-pointer">
+                {uploading ? '⏳ Đang tải ảnh...' : '+ Thêm ảnh'}
+                <input type="file" accept="image/*" multiple className="hidden" onChange={e => { addPaymentImages([...(e.target.files || [])]); e.target.value = ''; }} />
+              </label>
+            )}
+          </div>
+        </div>
+        )}
+      </fieldset>
 
       {/* Vùng xem trước / dùng để in */}
       {customerId && (
@@ -663,6 +954,24 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
           </tbody>
         </table>
       </div>
+      )}
+
+      {/* Lịch sử duyệt (không in) — mỗi Note giữ nguyên như lúc thao tác */}
+      {isTTH && headerLoaded && (header || history.length > 0) && (
+        <div className="bg-white border border-gray-200 rounded-xl p-6 mt-6 no-print">
+          <h2 className="text-sm font-semibold text-gray-700 uppercase mb-3">🕘 Lịch sử duyệt</h2>
+          {history.length === 0 ? <div className="text-sm text-gray-400">Chưa có.</div> : (
+            <ul className="space-y-1.5 text-sm">
+              {history.map(h => (
+                <li key={h.id} className="text-gray-700">
+                  <span className="text-gray-500 font-mono text-xs">{fmtDateTimeVN(h.created_at)}</span>{' '}
+                  <b>{h.actor_name || '—'}</b>, {HISTORY_ACTION_LABEL[h.action] || h.action}
+                  {h.note ? <span className="text-gray-600">, Note: <i className="whitespace-pre-wrap">{h.note}</i></span> : ''}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
     </div>
   );
