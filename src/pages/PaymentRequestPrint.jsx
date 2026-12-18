@@ -12,16 +12,80 @@ import {
 
 const newUUID = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
-// Link xem ảnh (ảnh thanh toán / QR) — dùng <a> (không phải <button>) để vẫn bấm xem được khi form bị khoá
-const ViewFileLink = ({ file, children }) => (
-  <a href="#" className="text-blue-600 hover:underline"
-    onClick={async (e) => {
-      e.preventDefault();
-      const w = window.open('', '_blank');
-      try { const url = await api.dnttFileUrl(file.path); if (w) w.location.href = url; else window.open(url, '_blank'); }
-      catch (err) { if (w) w.close(); alert('Không mở được ảnh: ' + err.message); }
-    }}>{children}</a>
-);
+// Ảnh thanh toán / ảnh QR hiện thẳng trên trang (ảnh nhỏ), bấm vào phóng to ngay tại trang — không mở tab mới.
+// Dùng <a> (không phải <button>) để vẫn bấm xem được khi form bị khoá (<fieldset disabled>).
+const DnttThumb = ({ file, className, onOpen }) => {
+  const [url, setUrl] = useState(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    let off = false;
+    setUrl(null); setErr('');
+    api.dnttImageUrl(file.path).then(u => { if (!off) setUrl(u); }).catch(e => { if (!off) setErr(e.message); });
+    return () => { off = true; };
+  }, [file.path]);
+  return (
+    <a href="#" onClick={(e) => { e.preventDefault(); if (url) onOpen({ url, name: file.name || '' }); }}
+      title={err ? `Không tải được ảnh: ${err}` : 'Bấm để phóng to'}
+      className={`${className} shrink-0 inline-flex items-center justify-center overflow-hidden rounded border border-gray-200 bg-gray-50 text-xs text-gray-400`}>
+      {url ? <img src={url} alt={file.name || 'Ảnh'} className="w-full h-full object-contain" /> : err ? '⚠️' : '...'}
+    </a>
+  );
+};
+
+// Khung phóng to ảnh ngay trên trang. Bấm ra ngoài / nút ✕ / phím Esc để đóng.
+const ImagePreview = ({ image, onClose }) => {
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 bg-black/70 flex flex-col items-center justify-center p-4 no-print" onClick={onClose}>
+      <div className="flex items-center gap-4 mb-2 text-white text-sm" onClick={e => e.stopPropagation()}>
+        <span className="truncate max-w-[60vw]">{image.name}</span>
+        <div role="button" onClick={onClose} className="cursor-pointer text-2xl leading-none hover:text-gray-300" title="Đóng (Esc)">✕</div>
+      </div>
+      <img src={image.url} alt={image.name || 'Ảnh'} className="max-w-full max-h-[85vh] object-contain bg-white rounded shadow-lg" onClick={e => e.stopPropagation()} />
+    </div>
+  );
+};
+
+// Lấy ảnh từ bộ nhớ tạm (Ctrl+V) hoặc từ ảnh kéo thả vào. Ảnh dán từ chụp màn hình thường tên "image.png" → đặt tên dễ hiểu.
+const imagesFromTransfer = (dt) => {
+  let files = [...(dt?.files || [])];
+  if (!files.length) files = [...(dt?.items || [])].filter(it => it.kind === 'file').map(it => it.getAsFile()).filter(Boolean);
+  const d = new Date();
+  const stamp = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}`;
+  return files.filter(f => f.type.startsWith('image/')).map((f, i, all) => (f.name && !/^image\.\w+$/i.test(f.name) ? f
+    : new File([f], `Ảnh dán ${stamp}${all.length > 1 ? ` (${i + 1})` : ''}.${(f.type.split('/')[1] || 'png').replace('jpeg', 'jpg')}`, { type: f.type })));
+};
+
+// Ô dán ảnh: bấm vào ô (ô sáng viền xanh) rồi Ctrl+V ảnh chụp màn hình / ảnh đã copy, hoặc kéo thả file ảnh vào.
+// Ảnh dán vẫn đi qua đúng đường tải lên như chọn file (nén 1400px / JPEG, giới hạn 2 MB).
+const PasteZone = ({ onFiles, multiple, disabled, className = '', children, title }) => {
+  const [msg, setMsg] = useState('');
+  const [over, setOver] = useState(false);
+  const take = (e, dt) => {
+    e.preventDefault();
+    if (disabled) return;
+    const files = imagesFromTransfer(dt);
+    if (!files.length) { setMsg('Không thấy ảnh trong bộ nhớ tạm — chụp màn hình (Windows + Shift + S) hoặc copy ảnh rồi dán lại.'); return; }
+    setMsg('');
+    onFiles(multiple ? files : files.slice(0, 1));
+  };
+  return (
+    <div tabIndex={0} role="button" title={msg || title}
+      onPaste={e => take(e, e.clipboardData)}
+      onDragOver={e => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={e => { setOver(false); take(e, e.dataTransfer); }}
+      onBlur={() => setMsg('')}
+      className={`group cursor-pointer rounded-lg border-2 border-dashed outline-none transition-colors
+        ${over ? 'border-blue-500 bg-blue-50' : 'border-gray-300 hover:border-blue-400'} focus:border-blue-500 focus:bg-blue-50 ${className}`}>
+      {children}
+      {msg && <div className="text-[11px] text-red-600 mt-0.5 leading-tight">{msg}</div>}
+    </div>
+  );
+};
 
 const PRINT_STYLE = `
   @page { size: A4 portrait; margin: 12mm 15mm 12mm 25mm; }
@@ -144,6 +208,7 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
   const [history, setHistory] = useState([]);
   const [uploading, setUploading] = useState(false);
   const [flash, setFlash] = useState('');
+  const [preview, setPreview] = useState(null); // ảnh đang phóng to { url, name }
   const savedFilesRef = useRef(new Set());              // ảnh đang được lưu trong DB — bỏ khỏi form thì xoá khi Lưu
   const pendingFilesRef = useRef(new Set());            // ảnh vừa tải lên kho nhưng CHƯA Lưu vào ĐNTT
   // Bỏ ảnh chưa Lưu (✕, thay ảnh, xoá dòng, Tạo ĐNTT mới, rời màn hình) → xoá luôn khỏi kho, không để lại file thừa.
@@ -158,6 +223,7 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
   const hadBatchesAtOpen = useRef(batchesOfCustomer.length > 0);
   const status = header?.status || null;
   const locked = isTTH && !!status && !DNTT_EDITABLE.includes(status);
+  const imagesCleanedAt = isTTH ? header?.images_cleaned_at || null : null; // ảnh đã dọn định kỳ (ĐNTT đã thanh toán)
   const isLegacy = isTTH && headerLoaded && !header && hadBatchesAtOpen.current;
   // Quy trình duyệt chỉ áp dụng cho ĐNTT tạo SAU khi bản này lên web (BA chốt Q07). ĐNTT cũ (đã có lô, chưa có dòng
   // payment_requests) giữ nguyên như trước: nút "Lưu và In", không Phân loại / ảnh / Tên chủ TK–STK–QR, không gửi duyệt.
@@ -742,14 +808,24 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
                     <div className="col-span-1 text-xs flex items-center gap-1 min-w-0">
                       {r.qr ? (
                         <>
-                          <ViewFileLink file={r.qr}>Xem QR</ViewFileLink>
+                          {imagesCleanedAt ? <span className="text-gray-400 leading-tight" title={`Ảnh đã dọn ngày ${fmtDateTimeVN(imagesCleanedAt)} (dọn định kỳ hằng tháng)`}>Đã dọn ảnh</span>
+                            : !headerLoaded ? <span className="text-gray-400">...</span> /* chờ biết ĐNTT đã dọn ảnh chưa rồi mới tải ảnh */
+                            : <DnttThumb file={r.qr} className="h-14 w-14" onOpen={setPreview} />}
                           {!locked && <button type="button" onClick={() => removeFxQr(i)} className="text-red-400 hover:text-red-600" title="Bỏ ảnh QR">✕</button>}
                         </>
                       ) : !locked && (
-                        <label className="text-blue-600 hover:underline cursor-pointer whitespace-nowrap">
-                          {uploading ? '...' : '+ Ảnh'}
-                          <input type="file" accept="image/*" className="hidden" onChange={e => { setFxQr(i, e.target.files?.[0]); e.target.value = ''; }} />
-                        </label>
+                        <PasteZone disabled={uploading} onFiles={fs => setFxQr(i, fs[0])} className="w-full px-1 py-0.5 text-center leading-tight"
+                          title="Bấm vào ô này rồi Ctrl+V để dán ảnh QR (ảnh chụp màn hình / ảnh đã copy), hoặc kéo thả ảnh vào">
+                          {uploading ? <span className="text-gray-400">...</span> : (
+                            <>
+                              <div className="text-gray-500 whitespace-nowrap"><span className="group-focus:hidden">📋 Dán</span><span className="hidden group-focus:inline text-blue-700 font-medium">Ctrl+V</span></div>
+                              <label className="text-blue-600 hover:underline cursor-pointer whitespace-nowrap" onClick={e => e.stopPropagation()}>
+                                + Chọn
+                                <input type="file" accept="image/*" className="hidden" onChange={e => { setFxQr(i, e.target.files?.[0]); e.target.value = ''; }} />
+                              </label>
+                            </>
+                          )}
+                        </PasteZone>
                       )}
                     </div>
                     <MoneyInput value={r.tyGia} onChange={v => setFxField(i, 'tyGia', v)} allowDecimal className="col-span-1 border border-gray-300 rounded-lg px-2 py-1.5 text-sm text-right" />
@@ -795,20 +871,34 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
 
         {wf && customerId && (
         <div>
-          <label className="block text-xs text-gray-500 mb-1">Ảnh thanh toán (không bắt buộc, chọn được nhiều ảnh — bấm tên ảnh để xem)</label>
-          <div className="flex items-center gap-3 flex-wrap">
-            {paymentImages.map((f, i) => (
-              <span key={f.path} className="inline-flex items-center gap-1 border border-gray-200 rounded-lg px-2 py-1 text-xs bg-gray-50">
-                🖼️ <ViewFileLink file={f}>{f.name || `Ảnh ${i + 1}`}</ViewFileLink>
-                {!locked && <button type="button" onClick={() => removePaymentImage(f.path)} className="text-red-400 hover:text-red-600 ml-1" title="Bỏ ảnh này">✕</button>}
-              </span>
+          <label className="block text-xs text-gray-500 mb-1">Ảnh thanh toán (không bắt buộc, được nhiều ảnh — dán bằng Ctrl+V hoặc chọn file; bấm vào ảnh để phóng to)</label>
+          <div className="flex items-start gap-3 flex-wrap">
+            {imagesCleanedAt && paymentImages.length > 0 && (
+              <span className="text-xs text-gray-500">🧹 {paymentImages.length} ảnh thanh toán + ảnh QR đã được dọn ngày {fmtDateTimeVN(imagesCleanedAt)} (dọn định kỳ hằng tháng để giảm dung lượng).</span>
+            )}
+            {!imagesCleanedAt && paymentImages.map((f, i) => (
+              <div key={f.path} className="relative w-36 border border-gray-200 rounded-lg p-1 bg-gray-50">
+                <DnttThumb file={f} className="h-32 w-full" onOpen={setPreview} />
+                <div className="text-[11px] text-gray-500 truncate mt-0.5 px-0.5" title={f.name || ''}>{f.name || `Ảnh ${i + 1}`}</div>
+                {!locked && <button type="button" onClick={() => removePaymentImage(f.path)} className="absolute top-1 right-1 bg-white/90 rounded-full w-5 h-5 text-xs text-red-500 hover:text-red-700 shadow" title="Bỏ ảnh này">✕</button>}
+              </div>
             ))}
             {paymentImages.length === 0 && locked && <span className="text-xs text-gray-400">Không có ảnh</span>}
             {!locked && (
-              <label className="text-sm text-blue-600 hover:underline cursor-pointer">
-                {uploading ? '⏳ Đang tải ảnh...' : '+ Thêm ảnh'}
-                <input type="file" accept="image/*" multiple className="hidden" onChange={e => { addPaymentImages([...(e.target.files || [])]); e.target.value = ''; }} />
-              </label>
+              <PasteZone multiple disabled={uploading} onFiles={addPaymentImages} className="w-36 h-[164px] p-2 flex flex-col items-center justify-center text-center text-xs gap-1.5"
+                title="Bấm vào ô này rồi Ctrl+V để dán ảnh (ảnh chụp màn hình / ảnh đã copy), hoặc kéo thả ảnh vào">
+                {uploading ? <span className="text-gray-500">⏳ Đang tải ảnh...</span> : (
+                  <>
+                    <span className="text-2xl">📋</span>
+                    <span className="text-gray-500 group-focus:hidden">Bấm vào đây rồi <b>Ctrl+V</b> để dán ảnh, hoặc kéo thả ảnh vào</span>
+                    <span className="hidden group-focus:inline text-blue-700 font-medium">Nhấn Ctrl+V để dán ảnh</span>
+                    <label className="text-sm text-blue-600 hover:underline cursor-pointer" onClick={e => e.stopPropagation()}>
+                      + Chọn ảnh
+                      <input type="file" accept="image/*" multiple className="hidden" onChange={e => { addPaymentImages([...(e.target.files || [])]); e.target.value = ''; }} />
+                    </label>
+                  </>
+                )}
+              </PasteZone>
             )}
           </div>
         </div>
@@ -973,6 +1063,7 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
           )}
         </div>
       )}
+      {preview && <ImagePreview image={preview} onClose={() => setPreview(null)} />}
     </div>
   );
 };

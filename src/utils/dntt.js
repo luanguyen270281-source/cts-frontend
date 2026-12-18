@@ -1,14 +1,18 @@
 // Tiện ích dùng chung cho quy trình duyệt ĐNTT (Thanh toán hộ) — không phụ thuộc React/Supabase để test được bằng node.
 
+// Tên 3 cấp duyệt hiển thị cho người dùng (đổi 18/12/2026). Mã trong database vẫn giữ kt1 / kt2 / kt3.
+export const LEVEL_NAMES = { 1: 'KT thanh toán', 2: 'KT trưởng', 3: 'KT thanh toán QT' };
+export const levelName = (l) => LEVEL_NAMES[l] || `KT${l}`;
+
 // 7 trạng thái, đúng thứ tự trong tài liệu nghiệp vụ
 export const DNTT_STATUSES = [
   { value: 'draft', label: 'Dự thảo', desc: 'Sale vừa tạo / đang sửa, chưa gửi duyệt. Sale sửa, Lưu, gửi duyệt được.', cls: 'bg-gray-100 text-gray-700' },
-  { value: 'pending', label: 'Chờ duyệt', desc: 'Sale đã gửi duyệt, chờ Kế toán 1 phản hồi. Sale không sửa được.', cls: 'bg-amber-100 text-amber-800' },
+  { value: 'pending', label: 'Chờ duyệt', desc: `Sale đã gửi duyệt, chờ ${LEVEL_NAMES[1]} phản hồi. Sale không sửa được.`, cls: 'bg-amber-100 text-amber-800' },
   { value: 'rejected', label: 'Từ chối', desc: 'Một cấp Kế toán đã từ chối (kèm Note). Sale sửa lại rồi gửi duyệt lại.', cls: 'bg-red-100 text-red-700' },
-  { value: 'kt1', label: 'KT1 duyệt', desc: 'Kế toán 1 đã duyệt, chờ Kế toán 2 phản hồi.', cls: 'bg-sky-100 text-sky-800' },
-  { value: 'kt2', label: 'KT2 duyệt', desc: 'Kế toán 2 đã duyệt, chờ Kế toán 3 phản hồi.', cls: 'bg-indigo-100 text-indigo-800' },
-  { value: 'kt3', label: 'KT3 duyệt', desc: 'Kế toán 3 đã duyệt, chờ Kế toán 3 ghi nhận thanh toán.', cls: 'bg-violet-100 text-violet-800' },
-  { value: 'paid', label: 'Đã thanh toán', desc: 'Kế toán 3 đã ghi nhận thanh toán. Khoá, không sửa được nữa.', cls: 'bg-emerald-100 text-emerald-800' },
+  { value: 'kt1', label: `${LEVEL_NAMES[1]} duyệt`, desc: `${LEVEL_NAMES[1]} đã duyệt, chờ ${LEVEL_NAMES[2]} phản hồi.`, cls: 'bg-sky-100 text-sky-800' },
+  { value: 'kt2', label: `${LEVEL_NAMES[2]} duyệt`, desc: `${LEVEL_NAMES[2]} đã duyệt, chờ ${LEVEL_NAMES[3]} phản hồi.`, cls: 'bg-indigo-100 text-indigo-800' },
+  { value: 'kt3', label: `${LEVEL_NAMES[3]} duyệt`, desc: `${LEVEL_NAMES[3]} đã duyệt, chờ ${LEVEL_NAMES[3]} ghi nhận thanh toán.`, cls: 'bg-violet-100 text-violet-800' },
+  { value: 'paid', label: 'Đã thanh toán', desc: `${LEVEL_NAMES[3]} đã ghi nhận thanh toán. Khoá, không sửa được nữa.`, cls: 'bg-emerald-100 text-emerald-800' },
 ];
 export const DNTT_STATUS_LABEL = Object.fromEntries(DNTT_STATUSES.map(s => [s.value, s.label]));
 export const dnttStatusLabel = (s) => DNTT_STATUS_LABEL[s] || '';
@@ -51,10 +55,10 @@ export const localDateISO = (v = new Date()) => {
 
 export const HISTORY_ACTION_LABEL = {
   create: 'Tạo mới ĐNTT', submit: 'Gửi duyệt',
-  kt1_approve: 'KT1 duyệt', kt1_reject: 'KT1 từ chối',
-  kt2_approve: 'KT2 duyệt', kt2_reject: 'KT2 từ chối',
-  kt3_approve: 'KT3 duyệt', kt3_reject: 'KT3 từ chối',
+  ...Object.fromEntries([1, 2, 3].flatMap(l => [[`kt${l}_approve`, `${LEVEL_NAMES[l]} duyệt`], [`kt${l}_reject`, `${LEVEL_NAMES[l]} từ chối`]])),
   paid: 'Đã thanh toán',
+  debt_edit: 'Sửa công nợ', debt_reset: 'Bỏ công nợ sửa tay',
+  images_cleaned: 'Dọn ảnh',
 };
 export const decisionLabel = (d) => (d === 'approve' ? 'Duyệt' : d === 'reject' ? 'Từ chối' : '');
 
@@ -74,6 +78,25 @@ export const parseDebtNumber = (v) => {
   if (s === '') return 0;
   if (!/^-?\d+(\.\d+)?$/.test(s)) return null;
   return Number(s);
+};
+
+// Ô sửa tay công nợ ở màn Duyệt ĐNTT: chuỗi thô ("-1500000") → số nguyên. Trống / chỉ có dấu "-" → null (bắt nhập,
+// không tự hiểu là 0 để tránh lưu nhầm khi lỡ xoá ô).
+export const parseDebtInput = (v) => {
+  const s = String(v ?? '').trim();
+  if (!/^-?\d+$/.test(s)) return null;
+  return Number(s);
+};
+
+// Cảnh báo số mới lệch bất thường so với số cũ (thừa / thiếu số 0, đổi dấu) — chỉ nhắc, vẫn cho lưu.
+export const debtChangeWarning = (oldV, newV) => {
+  const o = Math.round(Number(oldV) || 0);
+  const n = newV;
+  if (n == null || n === o || o === 0 || n === 0) return '';
+  if (Math.sign(n) !== Math.sign(o)) return 'đổi dấu so với số cũ';
+  if (Math.abs(n) >= Math.abs(o) * 10) return 'gấp từ 10 lần số cũ trở lên — kiểm tra thừa số 0';
+  if (Math.abs(n) * 10 <= Math.abs(o)) return 'chỉ bằng 1/10 số cũ trở xuống — kiểm tra thiếu số 0';
+  return '';
 };
 
 // rows: mảng các dòng dữ liệu (mỗi dòng là mảng ô, KHÔNG gồm dòng tiêu đề); existingCodes: Set mã KH trên hệ thống.

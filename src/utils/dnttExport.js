@@ -1,6 +1,6 @@
 // Xuất Excel ở màn Duyệt ĐNTT — dùng exceljs (cần ảnh nhúng, dropdown, công thức; thư viện xlsx đang dùng không làm được).
 // exceljs được tải riêng (dynamic import) chỉ khi bấm nút xuất, không làm nặng lúc mở web.
-import { WORKSHOP_SOURCES, joinAccount, dnttStatusLabel, fmtDateTimeVN, fmtDateOnlyVN, decisionLabel } from './dntt';
+import { WORKSHOP_SOURCES, joinAccount, dnttStatusLabel, fmtDateTimeVN, fmtDateOnlyVN, decisionLabel, levelName } from './dntt';
 
 const loadExcel = async () => (await import('exceljs')).default;
 
@@ -22,7 +22,7 @@ const todayStamp = () => {
 const numOrBlank = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 const actorText = (name, decision) => (name ? `${name}${decision ? ` — ${decisionLabel(decision)}` : ''}` : '');
 
-// 22 cột dữ liệu = bảng màn duyệt bỏ checkbox + 3 cột Thao tác KT1/2/3 + cột Thanh toán (Q23 theo đề xuất)
+// 22 cột dữ liệu = bảng màn duyệt bỏ checkbox + 3 cột Thao tác của 3 cấp duyệt + cột Thanh toán (Q23 theo đề xuất)
 export const APPROVAL_EXPORT_COLUMNS = [
   { group: 'Thông tin ĐNTT', header: 'STT', width: 6, get: (_r, i) => i + 1 },
   { group: 'Thông tin ĐNTT', header: 'Số ĐNTT', width: 24, get: (r) => r.request_no || '' },
@@ -38,9 +38,9 @@ export const APPROVAL_EXPORT_COLUMNS = [
   { group: 'Công nợ khách hàng', header: 'Công nợ thuế LUZ', width: 16, num: true, get: (r) => numOrBlank(r.tax_debt_luz) },
   { group: 'Công nợ khách hàng', header: 'Công nợ thuế CTS', width: 16, num: true, get: (r) => numOrBlank(r.tax_debt_cts) },
   ...[1, 2, 3].flatMap(l => [
-    { group: `Kế toán ${l}`, header: 'KT thực hiện', width: 22, get: (r) => actorText(r[`kt${l}_by_name`], r[`kt${l}_decision`]) },
-    { group: `Kế toán ${l}`, header: 'Thời gian', width: 17, get: (r) => fmtDateTimeVN(r[`kt${l}_at`]) },
-    { group: `Kế toán ${l}`, header: 'Note', width: 30, get: (r) => r[`kt${l}_note`] || '' },
+    { group: levelName(l), header: 'KT thực hiện', width: 22, get: (r) => actorText(r[`kt${l}_by_name`], r[`kt${l}_decision`]) },
+    { group: levelName(l), header: 'Thời gian', width: 17, get: (r) => fmtDateTimeVN(r[`kt${l}_at`]) },
+    { group: levelName(l), header: 'Note', width: 30, get: (r) => r[`kt${l}_note`] || '' },
   ]),
 ];
 
@@ -91,14 +91,44 @@ async function imageForExcel(blob, mediaType) {
   return { buffer: await png.arrayBuffer(), extension: 'png' };
 }
 
-// lines: kết quả dntt_fx_lines (mỗi dòng ngoại tệ = 1 dòng Excel). downloadImage(path) → Blob.
+// lines: kết quả dntt_fx_lines (mỗi dòng ngoại tệ = 1 dòng Excel), thêm sale_name (web gắn từ danh sách duyệt).
+// downloadImage(path) → Blob. Cột theo file mẫu Thong_tin_tai_khoan_xuong_20261218 (18/12/2026; mỗi dòng ghi số ĐNTT
+// riêng, không gộp ô):
+// A STT | B SỐ ĐNTT | C PHÂN LOẠI | D STK NGÂN HÀNG (Nội dung ↵ Tên chủ TK - STK) | E Mã QR | F SỐ TIỀN | G TỶ GIÁ | H Thành Tiền (= F × G)
+// | I MÃ KHÁCH | J MÃ SALE | K Tên sale | L TEAM | M Nguồn thanh toán | N đã thanh toán | O # (= Tỷ giá,Mã khách,Team)
+export const WORKSHOP_HEADERS = ['STT', 'SỐ ĐNTT', 'PHÂN LOẠI', 'STK NGÂN HÀNG', 'Mã QR', 'SỐ TIỀN', 'TỶ GIÁ', 'Thành Tiền',
+  'MÃ KHÁCH', 'MÃ SALE', 'Tên sale', 'TEAM', 'Nguồn thanh toán', 'đã thanh toán', '#'];
+const WORKSHOP_WIDTHS = [6, 22, 12, 34, 18, 14, 10, 16, 12, 12, 22, 16, 22, 22, 26];
+const QR_COL = 5; // cột E (đếm từ 1)
+
+// Giá trị + công thức của 1 dòng (không gồm ảnh QR) — tách riêng để kiểm tra được bằng node
+export const workshopRowCells = (l, i) => {
+  const r = i + 2;
+  const amount = numOrBlank(l.amount_cny);
+  const rate = numOrBlank(l.exchange_rate);
+  const team = l.sale_dept || '';
+  return {
+    stt: i + 1,
+    requestNo: l.request_no || '',
+    // STK NGÂN HÀNG = 2 dòng trong 1 ô: "Nội dung" xuống dòng "Tên chủ TK - STK" (thiếu phần nào thì bỏ phần đó)
+    account: [String(l.fx_content ?? '').trim(), joinAccount(l.fx_account_name, l.fx_account_no)].filter(Boolean).join('\n'),
+    amount, rate,
+    // Thiếu Số tiền hoặc Tỷ giá → để trống (không ghi 0 gây hiểu nhầm)
+    total: { formula: `IF(OR(F${r}="",G${r}=""),"",F${r}*G${r})`, result: amount == null || rate == null ? '' : amount * rate },
+    customer: l.customer_id || '',
+    saleCode: l.sale_code || '',
+    saleName: l.sale_name || '',
+    team,
+    key: { formula: `CONCATENATE(G${r},",",I${r},",",L${r})`, result: `${rate ?? ''},${l.customer_id || ''},${team}` },
+  };
+};
+
 export async function exportWorkshopAccounts(lines, downloadImage) {
   const ExcelJS = await loadExcel();
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('Tai khoan xuong');
-  const headers = ['STT', 'PHÂN LOẠI', 'STK NGÂN HÀNG', 'Mã QR', 'SỐ TIỀN', 'TỶ GIÁ', 'MÃ KHÁCH', 'SALE', 'TEAM', 'Nguồn thanh toán', 'đã thanh toán', '#'];
-  ws.columns = [6, 12, 34, 18, 14, 10, 12, 12, 16, 22, 22, 26].map(w => ({ width: w }));
-  ws.addRow(headers);
+  ws.columns = WORKSHOP_WIDTHS.map(w => ({ width: w }));
+  ws.addRow(WORKSHOP_HEADERS);
   styleHeader(ws.getRow(1));
   const listFormula = `"${WORKSHOP_SOURCES.join(',')}"`;
   const failed = [];
@@ -106,36 +136,40 @@ export async function exportWorkshopAccounts(lines, downloadImage) {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     const r = i + 2;
-    const rate = numOrBlank(l.exchange_rate);
-    const team = l.sale_dept || '';
+    const c = workshopRowCells(l, i);
     const row = ws.getRow(r);
-    row.getCell(1).value = i + 1;
-    row.getCell(2).value = null; // PHÂN LOẠI: để trống theo mẫu
-    row.getCell(3).value = joinAccount(l.fx_account_name, l.fx_account_no); // chữ → không mất số 0 đầu
-    row.getCell(3).numFmt = '@';
-    row.getCell(3).alignment = { wrapText: true, vertical: 'middle' };
-    row.getCell(5).value = numOrBlank(l.amount_cny);
-    row.getCell(5).numFmt = '#,##0.##';
-    row.getCell(6).value = rate;
-    row.getCell(7).value = l.customer_id || '';
-    row.getCell(8).value = l.sale_code || '';
-    row.getCell(9).value = team;
-    for (const c of [10, 11]) {
-      row.getCell(c).dataValidation = { type: 'list', allowBlank: true, formulae: [listFormula] };
+    row.getCell(1).value = c.stt;
+    row.getCell(2).value = c.requestNo;
+    row.getCell(2).numFmt = '@'; // giữ nguyên số ĐNTT dạng chữ (không mất số 0 đầu)
+    row.getCell(3).value = null; // PHÂN LOẠI: để trống theo mẫu
+    row.getCell(4).value = c.account; // chữ → không mất số 0 đầu
+    row.getCell(4).numFmt = '@';
+    row.getCell(4).alignment = { wrapText: true, vertical: 'middle' };
+    // Đủ cao để thấy hết các dòng chữ của ô STK (cột rộng 34 ≈ 38 ký tự/dòng); dòng có ảnh QR được nâng lên 90 ở dưới
+    const textLines = c.account.split('\n').reduce((n, t) => n + Math.max(1, Math.ceil(t.length / 38)), 0);
+    if (textLines > 1) row.height = 15 * textLines;
+    row.getCell(6).value = c.amount;
+    row.getCell(6).numFmt = '#,##0.##';
+    row.getCell(7).value = c.rate;
+    row.getCell(8).value = c.total;
+    row.getCell(8).numFmt = '#,##0';
+    row.getCell(9).value = c.customer;
+    row.getCell(10).value = c.saleCode;
+    row.getCell(11).value = c.saleName;
+    row.getCell(12).value = c.team;
+    for (const col of [13, 14]) {
+      row.getCell(col).dataValidation = { type: 'list', allowBlank: true, formulae: [listFormula] };
     }
-    row.getCell(12).value = {
-      formula: `CONCATENATE(F${r},",",G${r},",",I${r})`,
-      result: `${rate ?? ''},${l.customer_id || ''},${team}`,
-    };
+    row.getCell(15).value = c.key;
     if (l.fx_qr?.path) {
       try {
         const blob = await downloadImage(l.fx_qr.path);
         const img = await imageForExcel(blob, l.fx_qr.mediaType);
         const id = wb.addImage(img);
-        row.height = 90;
-        // Neo 2 góc (twoCellAnchor) trong ô D — cột D rộng 18 (~131px), dòng cao 90pt (~120px) → ảnh gần vuông ~110px.
+        row.height = Math.max(row.height || 0, 90);
+        // Neo 2 góc (twoCellAnchor) trong ô Mã QR — cột rộng 18 (~131px), dòng cao 90pt (~120px) → ảnh gần vuông ~110px.
         // Không dùng tl+ext (oneCellAnchor): ExcelJS ghi kèm thuộc tính editAs sai chuẩn, một số trình đọc không nhận ảnh.
-        ws.addImage(id, { tl: { col: 3.05, row: r - 1 + 0.05 }, br: { col: 3.9, row: r - 1 + 0.95 }, editAs: 'oneCell' });
+        ws.addImage(id, { tl: { col: QR_COL - 1 + 0.05, row: r - 1 + 0.05 }, br: { col: QR_COL - 1 + 0.9, row: r - 1 + 0.95 }, editAs: 'oneCell' });
       } catch (e) {
         failed.push(`${l.request_no || ''}: ${e.message}`);
       }

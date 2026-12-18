@@ -85,9 +85,14 @@ const REFERENCED_AS = {
   PL_VCM: 'pl_vcm', // Đơn đặt dịch vụ / Biên bản BG (Mới) căn cứ vào phụ lục
 };
 
+// Mở chi tiết 1 ĐNTT ở tab mới: màn Duyệt ĐNTT mở link "?dntt=<id ĐNTT>" → vào thẳng giấy ĐNTT đó.
+const initialDnttId = (() => {
+  try { return new URLSearchParams(window.location.search).get('dntt') || null; } catch { return null; }
+})();
+
 export default function App() {
   const [session, setSession] = useState(undefined); // undefined = loading
-  const [page, setPage] = useState('dashboard');
+  const [page, setPage] = useState(initialDnttId ? 'payment_request' : 'dashboard');
   const [sellers, setSellers] = useState({});
   const [foreignSellers, setForeignSellers] = useState({});
   const [departments, setDepartments] = useState({});
@@ -107,8 +112,14 @@ export default function App() {
   const [paymentRequestReqNo, setPaymentRequestReqNo] = useState(null);
   const [paymentRequestBatchIds, setPaymentRequestBatchIds] = useState(null);
   // Mở ĐNTT từ màn Duyệt ĐNTT: chỉ biết id ĐNTT (request_id) → tìm các lô sau khi dữ liệu dòng tiền tải xong
-  const [paymentRequestDnttId, setPaymentRequestDnttId] = useState(null);
-  const [paymentRequestReturnPage, setPaymentRequestReturnPage] = useState('cash_flow');
+  const [paymentRequestDnttId, setPaymentRequestDnttId] = useState(initialDnttId);
+  const [paymentRequestReturnPage, setPaymentRequestReturnPage] = useState(initialDnttId ? 'dntt_approval' : 'cash_flow');
+  // Rời giấy ĐNTT (sang trang khác) → bỏ "?dntt=" khỏi địa chỉ, để F5 không mở lại ĐNTT cũ
+  useEffect(() => {
+    if (page !== 'payment_request' && new URLSearchParams(window.location.search).has('dntt')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, [page]);
   const [dnttStatuses, setDnttStatuses] = useState({}); // { [request_id]: status } cho Tổng hợp chung
   const [dataReady, setDataReady] = useState(false);
   const [loadError, setLoadError] = useState(null);
@@ -691,7 +702,11 @@ export default function App() {
       case 'payment_request': {
         // Mở từ màn Duyệt ĐNTT / có danh sách lô: phải đợi dữ liệu dòng tiền tải xong mới dựng giấy (form chỉ đọc dữ liệu 1 lần lúc mở)
         if ((paymentRequestDnttId || paymentRequestBatchIds) && !cashFlowLoaded) return <PageLoadingFallback />;
-        const dnttBatchIds = paymentRequestDnttId ? cashFlowBatches.filter(b => b.request_id === paymentRequestDnttId).map(b => b.id) : null;
+        const dnttBatches = paymentRequestDnttId ? cashFlowBatches.filter(b => b.request_id === paymentRequestDnttId) : null;
+        const dnttBatchIds = dnttBatches ? dnttBatches.map(b => b.id) : null;
+        // Mở ở tab mới (?dntt=) thì chỉ biết id ĐNTT → lấy khách hàng + số ĐNTT từ chính các lô của ĐNTT
+        const prCustomerId = paymentRequestCustomerId || dnttBatches?.[0]?.customer_id || '';
+        const prReqNo = paymentRequestReqNo ?? dnttBatches?.find(b => b.payment_request_no != null)?.payment_request_no ?? null;
         if (paymentRequestDnttId && dnttBatchIds.length === 0) {
           return (
             <div className="bg-white border border-gray-200 rounded-xl p-8 text-center text-gray-600">
@@ -701,15 +716,15 @@ export default function App() {
           );
         }
         return <PaymentRequestPrint
-          customerId={paymentRequestCustomerId} customer={customers[paymentRequestCustomerId]}
-          requestNo={paymentRequestReqNo} batchIds={dnttBatchIds || paymentRequestBatchIds} docLabel="Thanh Toán Hộ"
+          customerId={prCustomerId} customer={customers[prCustomerId]}
+          requestNo={prReqNo} batchIds={dnttBatchIds || paymentRequestBatchIds} docLabel="Thanh Toán Hộ"
           batches={cashFlowBatches} customers={customers} sellers={sellers}
           myName={profile?.full_name || ''} myPhone={profile?.phone || ''}
           onSave={saveCashFlowBatch} onDelete={deleteCashFlowBatchRow} onSelectCustomer={setPaymentRequestCustomerId}
           onClose={() => setPage(paymentRequestReturnPage)} />;
       }
-      case 'dntt_approval': return <DnttApprovalPage profile={profile} isAdmin={isAdmin} isHR={isHR} customers={customers} sellers={sellers}
-          onOpenRequest={(r) => { setPaymentRequestCustomerId(r.customer_id); setPaymentRequestReqNo(r.request_no ?? null); setPaymentRequestBatchIds(null); setPaymentRequestDnttId(r.id); setPaymentRequestReturnPage('dntt_approval'); setPage('payment_request'); }} />;
+      // Bấm số ĐNTT ở màn này mở chi tiết ở TAB MỚI (?dntt=<id>, xem initialDnttId ở trên)
+      case 'dntt_approval': return <DnttApprovalPage profile={profile} isAdmin={isAdmin} isHR={isHR} customers={customers} sellers={sellers} />;
       // Hợp đồng ngoại thương — HOÀN TOÀN độc lập với "Tổng hợp công nợ" / "Theo dõi dòng tiền" (Thanh toán hộ) ở trên,
       // dùng lại y hệt 2 màn CashFlowSummary + PaymentRequestPrint nhưng trỏ vào bảng dữ liệu riêng (fxContractBatches).
       case 'fx_contract': return <FxContractSummary batches={fxContractBatches} customers={customers} sellers={sellers} isAdmin={isAdmin} onSave={saveFxContractBatch} onDelete={deleteFxContractBatchRow}
