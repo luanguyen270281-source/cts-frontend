@@ -1,14 +1,14 @@
 // File: src/pages/DnttApprovalSettings.jsx
 // Cài đặt → Quy trình duyệt ĐNTT: chọn người duyệt từng cấp (chỉ Admin). Lưu ở app_storage 'dntt_approval_flow'
-// (chỉ Admin ghi được — đã có sẵn quy tắc trên Supabase).
+// (chỉ Admin ghi được — đã có sẵn quy tắc trên Supabase). Cuối trang: Dọn ảnh ĐNTT hằng tháng.
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
-import { DNTT_STATUSES } from '../utils/dntt';
+import { DNTT_STATUSES, LEVEL_NAMES } from '../utils/dntt';
 
 const LEVELS = [
-  { key: 'kt1', label: 'Kế toán 1 duyệt' },
-  { key: 'kt2', label: 'Kế toán 2 duyệt' },
-  { key: 'kt3', label: 'Kế toán 3 duyệt + Thanh toán' },
+  { key: 'kt1', label: `${LEVEL_NAMES[1]} duyệt` },
+  { key: 'kt2', label: `${LEVEL_NAMES[2]} duyệt` },
+  { key: 'kt3', label: `${LEVEL_NAMES[3]} duyệt + Thanh toán` },
 ];
 
 // Dropdown chọn nhiều người (có ô tìm)
@@ -53,6 +53,113 @@ const MultiUserSelect = ({ label, value, onChange, users }) => {
   );
 };
 
+const mb = (bytes) => `${(Number(bytes || 0) / 1024 / 1024).toFixed(1)} MB`;
+const fmtDay = (iso) => (iso ? String(iso).slice(0, 10).split('-').reverse().join('/') : '');
+
+const RUN_STATUS = {
+  ok: { label: 'Thành công', cls: 'text-emerald-700' },
+  partial: { label: 'Còn ảnh chưa xoá được', cls: 'text-amber-700' },
+  blocked: { label: 'Chốt an toàn đã dừng, chưa xoá', cls: 'text-red-700' },
+  error: { label: 'Lỗi', cls: 'text-red-700' },
+};
+const fmtRunTime = (iso) => new Date(iso).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' });
+
+// Dọn ảnh ĐNTT hằng tháng (đã chốt 18/12/2026): TỰ ĐỘNG 7h sáng ngày 1 (Edge Function dntt-clean-images + lịch hẹn
+// giờ), nút ở đây là dự phòng. Xoá ảnh QR + ảnh thanh toán của các ĐNTT "Đã thanh toán" có ngày thanh toán TRƯỚC
+// ngày 1 tháng hiện tại. Bấm "Kiểm tra" trước để thấy số ảnh / dung lượng. Hiện nhật ký các lần dọn gần nhất.
+const DnttImageCleanup = () => {
+  const [runs, setRuns] = useState(null);
+  const loadRuns = () => api.dnttCleanRuns().then(setRuns).catch(() => setRuns([]));
+  useEffect(() => { loadRuns(); }, []);
+  const [info, setInfo] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState('');
+  const check = async () => {
+    setBusy('check'); setMsg('');
+    try { setInfo(await api.dnttCleanImagesList()); }
+    catch (e) { setMsg('❌ Không kiểm tra được: ' + e.message); }
+    setBusy('');
+  };
+  const clean = async () => {
+    const files = info?.files || [];
+    if (!files.length) return;
+    if (!window.confirm(`XOÁ VĨNH VIỄN ${files.length} ảnh (${mb(info.total_bytes)}) của ${info.requests} ĐNTT đã thanh toán trước ${fmtDay(info.cutoff)}?\n\nẢnh xoá rồi không lấy lại được. Các ĐNTT đó vẫn giữ nguyên số liệu, chỉ không còn ảnh.`)) return;
+    setBusy('clean'); setMsg('');
+    try {
+      const r = await api.dnttCleanImages(files, (done, total) => setMsg(`⏳ Đang xoá ${done}/${total} ảnh...`));
+      setMsg(`✅ Đã xoá ${r.deleted} ảnh, ghi "đã dọn ảnh" cho ${r.marked} ĐNTT.`
+        + (r.failed.length ? ` ⚠️ ${r.failed.length} ảnh chưa xoá được — bấm Kiểm tra rồi dọn lại.` : ''));
+      setInfo(await api.dnttCleanImagesList());
+    } catch (e) { setMsg('❌ ' + e.message); }
+    loadRuns();
+    setBusy('');
+  };
+  return (
+    <div className="mt-6 pt-5 border-t border-gray-200">
+      <h3 className="font-bold text-gray-800 mb-1">🧹 Dọn ảnh ĐNTT hằng tháng</h3>
+      <p className="text-xs text-gray-500 mb-3">
+        <b>Tự động 7h sáng ngày 1 hằng tháng</b> để giảm dung lượng kho: xoá ảnh QR + ảnh thanh toán của các ĐNTT <b>Đã thanh toán</b> có
+        ngày thanh toán <b>trước ngày 1 tháng đó</b>. ĐNTT chưa thanh toán (đang chờ duyệt, bị từ chối, dự thảo) giữ nguyên ảnh.
+        Xoá rồi không lấy lại được. Nút bên dưới để dọn tay khi cần (ví dụ lần tự động bị lỗi).
+      </p>
+      {runs && (
+        <div className="mb-3 text-sm">
+          {runs.length === 0 ? <span className="text-gray-400">Chưa có lần dọn nào.</span> : (
+            <>
+              {(() => {
+                const last = runs.find(r => r.mode === 'auto');
+                return last ? (
+                  <div className={`mb-1 ${(RUN_STATUS[last.status] || {}).cls || ''}`}>
+                    {last.status === 'ok' || last.status === 'partial' ? '✅' : '❌'} Lần dọn tự động gần nhất: {fmtRunTime(last.created_at)} — {(RUN_STATUS[last.status] || {}).label || last.status}
+                    {last.files_deleted ? `, đã xoá ${last.files_deleted} ảnh (${mb(last.bytes_freed)})` : ''}{last.message ? ` — ${last.message}` : ''}
+                  </div>
+                ) : <div className="mb-1 text-gray-400">Chưa có lần dọn tự động nào.</div>;
+              })()}
+              <details className="text-xs text-gray-600">
+                <summary className="cursor-pointer text-gray-500">Nhật ký {runs.length} lần dọn gần nhất</summary>
+                <table className="mt-1 border-collapse">
+                  <tbody>
+                    {runs.map(r => (
+                      <tr key={r.id}>
+                        <td className="pr-3 py-0.5 whitespace-nowrap">{fmtRunTime(r.created_at)}</td>
+                        <td className="pr-3">{r.mode === 'auto' ? 'Tự động' : `Bấm tay — ${r.actor_name || ''}`}</td>
+                        <td className={`pr-3 ${(RUN_STATUS[r.status] || {}).cls || ''}`}>{(RUN_STATUS[r.status] || {}).label || r.status}</td>
+                        <td className="pr-3">xoá {r.files_deleted} ảnh ({mb(r.bytes_freed)}){r.files_failed ? `, lỗi ${r.files_failed}` : ''}, {r.requests_marked} ĐNTT</td>
+                        <td className="text-gray-400">{r.message || ''}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </details>
+            </>
+          )}
+        </div>
+      )}
+      <div className="flex items-center gap-3 flex-wrap">
+        <button onClick={check} disabled={!!busy}
+          className="px-4 py-2 rounded-lg text-sm border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+          {busy === 'check' ? '⏳ Đang kiểm tra...' : 'Kiểm tra ảnh cần dọn'}
+        </button>
+        {info && info.files.length > 0 && (
+          <button onClick={clean} disabled={!!busy}
+            className="px-4 py-2 rounded-lg text-sm bg-red-600 text-white hover:bg-red-700 disabled:opacity-50">
+            {busy === 'clean' ? '⏳ Đang dọn...' : `Xoá ${info.files.length} ảnh (${mb(info.total_bytes)})`}
+          </button>
+        )}
+      </div>
+      {info && (
+        <div className="mt-3 text-sm text-gray-700">
+          Kho ảnh ĐNTT hiện có <b>{info.all_files}</b> ảnh ({mb(info.all_bytes)}).{' '}
+          {info.files.length
+            ? <>Đến hạn dọn: <b>{info.files.length}</b> ảnh ({mb(info.total_bytes)}) của <b>{info.requests}</b> ĐNTT đã thanh toán trước {fmtDay(info.cutoff)}.</>
+            : <>Không có ảnh nào đến hạn dọn (ĐNTT đã thanh toán trước {fmtDay(info.cutoff)}).</>}
+        </div>
+      )}
+      {msg && <div className="mt-2 text-sm text-gray-700">{msg}</div>}
+    </div>
+  );
+};
+
 export const DnttApprovalSettings = () => {
   const [admins, setAdmins] = useState([]);
   const [saved, setSaved] = useState({ kt1: [], kt2: [], kt3: [] });
@@ -86,7 +193,7 @@ export const DnttApprovalSettings = () => {
     <div className="bg-white border border-gray-200 rounded-xl p-6">
       <h2 className="text-lg font-bold text-gray-800 mb-1">✅ Quy trình duyệt ĐNTT (Thanh toán hộ)</h2>
       <p className="text-xs text-gray-500 mb-4">
-        ĐNTT đi lần lượt: Sale gửi duyệt → Kế toán 1 → Kế toán 2 → Kế toán 3 → Kế toán 3 ghi nhận thanh toán. Mỗi cấp có thể từ chối (bắt buộc Note).
+        ĐNTT đi lần lượt: Sale gửi duyệt → {LEVEL_NAMES[1]} → {LEVEL_NAMES[2]} → {LEVEL_NAMES[3]} → {LEVEL_NAMES[3]} ghi nhận thanh toán. Mỗi cấp có thể từ chối (bắt buộc Note).
         Chỉ người được chọn ở cấp nào mới phản hồi được cấp đó; một người có thể ở nhiều cấp. Để trống một cấp thì ĐNTT sẽ dừng ở cấp đó (không tự bỏ qua).
       </p>
 
@@ -126,6 +233,7 @@ export const DnttApprovalSettings = () => {
           </div>
         </>
       )}
+      <DnttImageCleanup />
     </div>
   );
 };

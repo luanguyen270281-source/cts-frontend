@@ -12,6 +12,7 @@ const TABLE = 'app_storage';
 // vat_invoice_image trên bảng contracts giờ chỉ chứa { path, mediaType }, ảnh thật nằm ở bucket này).
 const VAT_INVOICE_BUCKET = 'vat-invoices';
 const DNTT_BUCKET = 'dntt-files'; // ảnh thanh toán + ảnh QR của ĐNTT Thanh toán hộ
+const dnttImageCache = new Map(); // đường dẫn ảnh ĐNTT → Promise<địa chỉ blob:> (xem dnttImageUrl)
 // Giới hạn giống hệt cài đặt của bucket 'dntt-files' (file SQL 2026-12-17-duyet-dntt.sql, mục 14)
 const DNTT_MAX_BYTES = 2 * 1024 * 1024;
 const DNTT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -693,6 +694,54 @@ export const api = {
     if (error) throw new Error(error.message);
     return data || [];
   },
+  // Sửa tay 4 cột công nợ của 1 ĐNTT (màn Duyệt ĐNTT). values: { debt_total, debt_overdue, tax_debt_luz, tax_debt_cts }
+  async dnttSetDebts(id, values) {
+    const { error } = await supabase.rpc('dntt_set_debts', {
+      p_id: id, p_debt_total: values.debt_total, p_debt_overdue: values.debt_overdue,
+      p_tax_debt_luz: values.tax_debt_luz, p_tax_debt_cts: values.tax_debt_cts,
+    });
+    if (error) throw new Error(error.message);
+  },
+  // Bỏ số công nợ sửa tay → ĐNTT hiện lại số tự động
+  async dnttResetDebts(id) {
+    const { error } = await supabase.rpc('dntt_reset_debts', { p_id: id });
+    if (error) throw new Error(error.message);
+  },
+  // Dọn ảnh hằng tháng (Admin): danh sách ảnh của ĐNTT đã thanh toán trước tháng này
+  // → { cutoff, requests, files: [{ name, size, request_id }], total_bytes, all_files, all_bytes }
+  async dnttCleanImagesList() {
+    const { data, error } = await supabase.rpc('dntt_clean_images_list');
+    if (error) throw new Error(error.message);
+    return data;
+  },
+  // Xoá các ảnh đến hạn dọn (từng nhóm 100) rồi ghi "đã dọn ảnh" cho ĐNTT không còn ảnh + 1 dòng nhật ký.
+  // files: [{ name, size }]. Trả { deleted, failed, marked }.
+  async dnttCleanImages(files, onProgress) {
+    let deleted = 0, bytes = 0;
+    const failed = [];
+    const sizeOf = new Map(files.map(f => [f.name, Number(f.size) || 0]));
+    const paths = files.map(f => f.name);
+    for (let i = 0; i < paths.length; i += 100) {
+      const chunk = paths.slice(i, i + 100);
+      const { data, error } = await supabase.storage.from(DNTT_BUCKET).remove(chunk);
+      if (error) { failed.push(...chunk); continue; }
+      const gone = new Set((data || []).map(o => o.name));
+      chunk.forEach(p => {
+        if (!gone.has(p)) { failed.push(p); return; }
+        deleted++; bytes += sizeOf.get(p) || 0; dnttImageCache.delete(p);
+      });
+      onProgress?.(Math.min(i + 100, paths.length), paths.length);
+    }
+    const { data: marked, error } = await supabase.rpc('dntt_mark_images_cleaned', { p_deleted: deleted, p_bytes: bytes, p_failed: failed.length });
+    if (error) throw new Error('Đã xoá ' + deleted + ' ảnh nhưng chưa ghi được "đã dọn ảnh" cho ĐNTT: ' + error.message);
+    return { deleted, failed, marked: marked || 0 };
+  },
+  // Nhật ký các lần dọn ảnh (tự động + bấm tay), mới nhất trước
+  async dnttCleanRuns(limit = 5) {
+    const { data, error } = await supabase.from('dntt_clean_runs').select('*').order('id', { ascending: false }).limit(limit);
+    if (error) throw new Error(error.message);
+    return data || [];
+  },
   async listCustomerDebts() {
     const PAGE = 1000;
     let all = [];
@@ -727,6 +776,7 @@ export const api = {
     const path = `${requestId}/${kind}/${crypto.randomUUID()}.${mediaTypeToExt(mediaType)}`;
     const { error } = await supabase.storage.from(DNTT_BUCKET).upload(path, blob, { contentType: mediaType });
     if (error) throw new Error('Lỗi tải ảnh lên: ' + error.message);
+    dnttImageCache.set(path, Promise.resolve(URL.createObjectURL(blob))); // xem ngay ảnh vừa chọn, không tải lại từ kho
     return { path, mediaType, name: file.name || '' };
   },
   // Link xem tạm (5 phút) — chỉ tạo khi bấm xem, không tải sẵn ảnh (tiết kiệm Egress)
@@ -734,6 +784,16 @@ export const api = {
     const { data, error } = await supabase.storage.from(DNTT_BUCKET).createSignedUrl(path, 300);
     if (error) throw new Error(error.message);
     return data.signedUrl;
+  },
+  // Xem ảnh ngay trên trang ĐNTT: tải ảnh 1 lần, nhớ lại trong phiên (mở lại / phóng to không tải thêm — tiết kiệm Egress).
+  // Trả về địa chỉ ảnh trong bộ nhớ trình duyệt (blob:...). Tải lỗi thì không nhớ, lần sau thử lại.
+  dnttImageUrl(path) {
+    if (!dnttImageCache.has(path)) {
+      const p = api.downloadDnttFile(path).then(b => URL.createObjectURL(b));
+      p.catch(() => dnttImageCache.delete(path));
+      dnttImageCache.set(path, p);
+    }
+    return dnttImageCache.get(path);
   },
   async downloadDnttFile(path) {
     const { data, error } = await supabase.storage.from(DNTT_BUCKET).download(path);
