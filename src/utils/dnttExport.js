@@ -79,16 +79,42 @@ export async function exportApprovalList(rows) {
   await downloadWorkbook(wb, `Danh_sach_DNTT_${todayStamp()}.xlsx`);
 }
 
-// Ảnh → buffer cho exceljs (chỉ nhận jpeg/png/gif; webp... đổi sang png bằng canvas)
+// Ảnh → { image: buffer cho exceljs, size: kích thước thật (px) để giữ đúng tỉ lệ khi chèn }.
+// exceljs chỉ nhận jpeg/png/gif; webp... đổi sang png bằng canvas.
 async function imageForExcel(blob, mediaType) {
   const ext = { 'image/jpeg': 'jpeg', 'image/jpg': 'jpeg', 'image/png': 'png', 'image/gif': 'gif' }[mediaType || blob.type];
-  if (ext) return { buffer: await blob.arrayBuffer(), extension: ext };
-  const bmp = await createImageBitmap(blob);
+  const bmp = await createImageBitmap(blob).catch(e => { if (!ext) throw e; return null; });
+  const size = bmp ? { w: bmp.width, h: bmp.height } : null;
+  if (ext) { bmp?.close?.(); return { image: { buffer: await blob.arrayBuffer(), extension: ext }, size }; }
   const canvas = document.createElement('canvas');
   canvas.width = bmp.width; canvas.height = bmp.height;
   canvas.getContext('2d').drawImage(bmp, 0, 0);
+  bmp.close?.();
   const png = await new Promise(res => canvas.toBlob(res, 'image/png'));
-  return { buffer: await png.arrayBuffer(), extension: 'png' };
+  return { image: { buffer: await png.arrayBuffer(), extension: 'png' }, size };
+}
+
+// Vị trí ảnh QR trong 1 ô: thu nhỏ GIỮ NGUYÊN TỈ LỆ cho vừa ô (chừa lề pad px) và đặt giữa ô.
+// Ghi thẳng toạ độ gốc của Excel (EMU, 1px = 9525): nếu đưa số lẻ kiểu { col: 4.9 } thì exceljs đổi sai đơn vị
+// (lấy độ rộng cột × 10000 thay vì EMU thật) → ảnh bị bóp thành dải hẹp ~16px, méo.
+// Ô Excel (font mặc định Calibri 11): cột rộng n ký tự ≈ n × 7 px; dòng cao h pt = h × 4/3 px.
+// size = { w, h } px của ảnh; không biết kích thước thì coi như ảnh vuông.
+const EMU_PER_PX = 9525;
+export function qrImageRange(col0, row0, colChars, rowPt, size, pad = 4) {
+  const cellW = Math.trunc(colChars * 7);
+  const cellH = Math.round((rowPt * 4) / 3);
+  const iw = size?.w > 0 ? size.w : 1;
+  const ih = size?.h > 0 ? size.h : 1;
+  const scale = Math.min((cellW - 2 * pad) / iw, (cellH - 2 * pad) / ih);
+  const w = Math.max(1, Math.round(iw * scale));
+  const h = Math.max(1, Math.round(ih * scale));
+  const x = Math.floor((cellW - w) / 2);
+  const y = Math.floor((cellH - h) / 2);
+  return {
+    tl: { nativeCol: col0, nativeColOff: x * EMU_PER_PX, nativeRow: row0, nativeRowOff: y * EMU_PER_PX },
+    br: { nativeCol: col0, nativeColOff: (x + w) * EMU_PER_PX, nativeRow: row0, nativeRowOff: (y + h) * EMU_PER_PX },
+    editAs: 'oneCell',
+  };
 }
 
 // lines: kết quả dntt_fx_lines (mỗi dòng ngoại tệ = 1 dòng Excel), thêm sale_name (web gắn từ danh sách duyệt).
@@ -164,12 +190,12 @@ export async function exportWorkshopAccounts(lines, downloadImage) {
     if (l.fx_qr?.path) {
       try {
         const blob = await downloadImage(l.fx_qr.path);
-        const img = await imageForExcel(blob, l.fx_qr.mediaType);
-        const id = wb.addImage(img);
+        const { image, size } = await imageForExcel(blob, l.fx_qr.mediaType);
+        const id = wb.addImage(image);
         row.height = Math.max(row.height || 0, 90);
-        // Neo 2 góc (twoCellAnchor) trong ô Mã QR — cột rộng 18 (~131px), dòng cao 90pt (~120px) → ảnh gần vuông ~110px.
+        // Neo 2 góc (twoCellAnchor) trong ô Mã QR, giữ tỉ lệ ảnh (xem qrImageRange).
         // Không dùng tl+ext (oneCellAnchor): ExcelJS ghi kèm thuộc tính editAs sai chuẩn, một số trình đọc không nhận ảnh.
-        ws.addImage(id, { tl: { col: QR_COL - 1 + 0.05, row: r - 1 + 0.05 }, br: { col: QR_COL - 1 + 0.9, row: r - 1 + 0.95 }, editAs: 'oneCell' });
+        ws.addImage(id, qrImageRange(QR_COL - 1, r - 1, WORKSHOP_WIDTHS[QR_COL - 1], row.height, size));
       } catch (e) {
         failed.push(`${l.request_no || ''}: ${e.message}`);
       }
