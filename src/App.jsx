@@ -1,5 +1,5 @@
 // File: src/App.jsx
-import { useState, useEffect, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { supabase } from './lib/supabase';
 import { api } from './lib/api';
 import { SHOW_PL_VCM } from './helpers';
@@ -85,14 +85,35 @@ const REFERENCED_AS = {
   PL_VCM: 'pl_vcm', // Đơn đặt dịch vụ / Biên bản BG (Mới) căn cứ vào phụ lục
 };
 
-// Mở chi tiết 1 ĐNTT ở tab mới: màn Duyệt ĐNTT mở link "?dntt=<id ĐNTT>" → vào thẳng giấy ĐNTT đó.
-const initialDnttId = (() => {
-  try { return new URLSearchParams(window.location.search).get('dntt') || null; } catch { return null; }
-})();
+// ---- Ghi trang đang xem lên địa chỉ web, để F5 vẫn ở đúng trang và nút Back/Forward của trình duyệt dùng được ----
+// Địa chỉ dạng "?trang=hdnt" (Dashboard thì để trống). KHÔNG dùng "#/..." vì phần "#" của địa chỉ đang được
+// Supabase dùng để gửi mã đăng nhập trong link "đặt lại mật khẩu".
+// Riêng giấy ĐNTT mở từ màn Duyệt ĐNTT giữ kiểu link cũ "?dntt=<id ĐNTT>" (mở tab mới → vào thẳng giấy đó).
+const readPageFromUrl = () => {
+  try {
+    const q = new URLSearchParams(window.location.search);
+    const dnttId = q.get('dntt');
+    if (dnttId) return { page: 'payment_request', dnttId };
+    let page = q.get('trang') || 'dashboard';
+    // Form Sửa cần dữ liệu của hợp đồng đang sửa (chỉ nằm trong bộ nhớ, F5 là mất) → mở lại danh sách loại đó
+    if (page.startsWith('edit-')) page = page.slice('edit-'.length);
+    return { page, dnttId: null };
+  } catch { return { page: 'dashboard', dnttId: null }; }
+};
+const buildUrlForPage = (page, dnttId) => {
+  const q = new URLSearchParams(window.location.search);
+  q.delete('trang'); q.delete('dntt');
+  if (page === 'payment_request' && dnttId) q.set('dntt', dnttId);
+  else if (page !== 'dashboard') q.set('trang', page);
+  const s = q.toString();
+  return window.location.pathname + (s ? '?' + s : '') + window.location.hash;
+};
+const initialRoute = readPageFromUrl();
+const initialDnttId = initialRoute.dnttId;
 
 export default function App() {
   const [session, setSession] = useState(undefined); // undefined = loading
-  const [page, setPage] = useState(initialDnttId ? 'payment_request' : 'dashboard');
+  const [page, setPage] = useState(initialRoute.page);
   const [sellers, setSellers] = useState({});
   const [foreignSellers, setForeignSellers] = useState({});
   const [departments, setDepartments] = useState({});
@@ -114,12 +135,41 @@ export default function App() {
   // Mở ĐNTT từ màn Duyệt ĐNTT: chỉ biết id ĐNTT (request_id) → tìm các lô sau khi dữ liệu dòng tiền tải xong
   const [paymentRequestDnttId, setPaymentRequestDnttId] = useState(initialDnttId);
   const [paymentRequestReturnPage, setPaymentRequestReturnPage] = useState(initialDnttId ? 'dntt_approval' : 'cash_flow');
-  // Rời giấy ĐNTT (sang trang khác) → bỏ "?dntt=" khỏi địa chỉ, để F5 không mở lại ĐNTT cũ
+  // true = trang vừa được mở THEO địa chỉ (lúc tải trang / F5, hoặc bấm Back/Forward) chứ không phải người dùng bấm
+  const pageFromUrl = useRef(true);
+  const [urlNavTick, setUrlNavTick] = useState(0); // tăng mỗi lần Back/Forward để effect dưới luôn chạy lại
+  // Đổi trang → ghi lên địa chỉ web (xem readPageFromUrl ở trên). Rời giấy ĐNTT thì "?dntt=" cũng tự bỏ đi.
   useEffect(() => {
-    if (page !== 'payment_request' && new URLSearchParams(window.location.search).has('dntt')) {
-      window.history.replaceState(null, '', window.location.pathname);
+    const url = buildUrlForPage(page, paymentRequestDnttId);
+    const current = window.location.pathname + window.location.search + window.location.hash;
+    if (url !== current) {
+      // Mở theo địa chỉ (vd. F5 ở "?trang=edit-hdnt" → hiện danh sách "hdnt"): chỉ sửa lại địa chỉ cho khớp,
+      // không thêm bước vào lịch sử Back. Lưu/huỷ form Tạo/Sửa quay về đúng danh sách của nó → thay bước form bằng
+      // danh sách (để Back không phải đi qua form cũ). Người dùng bấm sang trang khác → thêm 1 bước vào lịch sử.
+      const prevRaw = new URLSearchParams(window.location.search).get('trang') || '';
+      const formBackToList = /^(edit|create)-/.test(prevRaw) && prevRaw.replace(/^(edit|create)-/, '') === page;
+      if (pageFromUrl.current || formBackToList) window.history.replaceState(null, '', url);
+      else window.history.pushState(null, '', url);
     }
-  }, [page]);
+    pageFromUrl.current = false;
+  }, [page, paymentRequestDnttId, urlNavTick]);
+  // Bấm Back / Forward của trình duyệt → mở lại trang theo địa chỉ
+  useEffect(() => {
+    const onPopState = () => {
+      const r = readPageFromUrl();
+      pageFromUrl.current = true;
+      setViewContract(null); // đang mở cửa sổ xem hợp đồng thì đóng lại
+      if (r.dnttId) {
+        setPaymentRequestCustomerId(''); setPaymentRequestReqNo(null); setPaymentRequestBatchIds(null);
+        setPaymentRequestReturnPage('dntt_approval');
+      }
+      setPaymentRequestDnttId(r.dnttId);
+      setPage(r.page);
+      setUrlNavTick(t => t + 1);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
   const [dnttStatuses, setDnttStatuses] = useState({}); // { [request_id]: status } cho Tổng hợp chung
   const [dataReady, setDataReady] = useState(false);
   const [loadError, setLoadError] = useState(null);
