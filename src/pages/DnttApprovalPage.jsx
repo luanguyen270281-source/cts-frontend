@@ -235,6 +235,15 @@ const ApprovalTab = ({ profile, isAdmin, customers, sellers }) => {
   // ẩn hết ĐNTT chưa thanh toán). Khi đang lọc, ĐNTT chưa thanh toán (chưa có ngày TT) bị ẩn.
   const [paidFrom, setPaidFrom] = useState('');
   const [paidTo, setPaidTo] = useState('');
+  // Lọc Ngày gửi duyệt (lần Sale gửi duyệt gần nhất) theo khoảng Từ – Đến, mặc định trống.
+  const [submitFrom, setSubmitFrom] = useState('');
+  const [submitTo, setSubmitTo] = useState('');
+  // ĐNTT gửi duyệt ngày X có thể được tạo từ trước đó → bắt đầu lọc Ngày gửi duyệt thì bỏ lọc Ngày tạo (mặc định hôm nay)
+  // để không bị ẩn mất; muốn lọc cả 2 thì chọn lại Ngày tạo sau.
+  const changeSubmitRange = (setter) => (v) => {
+    if (v && !submitFrom && !submitTo) setCreatedDate('');
+    setter(v);
+  };
   const [selected, setSelected] = useState(new Set());
   const [respond, setRespond] = useState(null); // { level, rows }
   const [paying, setPaying] = useState(null);
@@ -265,7 +274,9 @@ const ApprovalTab = ({ profile, isAdmin, customers, sellers }) => {
     && (!saleId || r.created_by === saleId)
     && (!status || r.status === status)
     && (!paidFrom || (r.paid_date && String(r.paid_date).slice(0, 10) >= paidFrom))
-    && (!paidTo || (r.paid_date && String(r.paid_date).slice(0, 10) <= paidTo)));
+    && (!paidTo || (r.paid_date && String(r.paid_date).slice(0, 10) <= paidTo))
+    && (!submitFrom || (r.submitted_at && localDateISO(r.submitted_at) >= submitFrom))
+    && (!submitTo || (r.submitted_at && localDateISO(r.submitted_at) <= submitTo)));
 
   // Cấp mà người dùng có thể phản hồi cho 1 dòng (null nếu không)
   const levelFor = (r) => { const l = LEVEL_FOR_STATUS[r.status]; return l && myLevels.includes(l) ? l : null; };
@@ -316,7 +327,7 @@ const ApprovalTab = ({ profile, isAdmin, customers, sellers }) => {
   const th = 'px-2 py-2 border-r border-b border-gray-200 font-medium text-left whitespace-nowrap';
   const td = 'px-2 py-1.5 border-r border-b border-gray-100 whitespace-nowrap';
   const groups = [
-    { label: '', span: 1 }, { label: 'Thông tin ĐNTT', span: 9, cls: 'bg-sky-100 text-sky-900' },
+    { label: '', span: 1 }, { label: 'Thông tin ĐNTT', span: 10, cls: 'bg-sky-100 text-sky-900' },
     { label: 'Công nợ khách hàng', span: 4, cls: 'bg-amber-100 text-amber-900' },
     { label: levelName(1), span: 4, cls: 'bg-indigo-100 text-indigo-900' }, { label: levelName(2), span: 4, cls: 'bg-violet-100 text-violet-900' },
     { label: levelName(3), span: 4, cls: 'bg-fuchsia-100 text-fuchsia-900' }, { label: 'Thanh toán', span: 1, cls: 'bg-emerald-100 text-emerald-900' },
@@ -373,6 +384,15 @@ const ApprovalTab = ({ profile, isAdmin, customers, sellers }) => {
             {(paidFrom || paidTo) && <button onClick={() => { setPaidFrom(''); setPaidTo(''); }} className="text-xs text-gray-400 hover:text-gray-600 underline">Bỏ</button>}
           </div>
         </div>
+        <div>
+          <label className="block text-xs text-gray-500 mb-1">Ngày gửi duyệt (từ – đến)</label>
+          <div className="flex items-center gap-1">
+            <input type="date" value={submitFrom} max={submitTo || undefined} onChange={e => changeSubmitRange(setSubmitFrom)(e.target.value)} title="Từ ngày" className="border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+            <span className="text-gray-400">–</span>
+            <input type="date" value={submitTo} min={submitFrom || undefined} onChange={e => changeSubmitRange(setSubmitTo)(e.target.value)} title="Đến ngày" className="border border-gray-300 rounded-lg px-3 py-2 text-sm" />
+            {(submitFrom || submitTo) && <button onClick={() => { setSubmitFrom(''); setSubmitTo(''); }} className="text-xs text-gray-400 hover:text-gray-600 underline">Bỏ</button>}
+          </div>
+        </div>
       </div>
 
       <div className="flex items-center gap-2 mb-3 flex-wrap">
@@ -407,16 +427,17 @@ const ApprovalTab = ({ profile, isAdmin, customers, sellers }) => {
             </tr>
             <tr className="bg-gray-50 text-gray-600 text-xs">
               <th className={th}></th>
-              {['STT', 'Số ĐNTT', 'Ngày tạo', 'Mã KH', 'CTS phải thu', 'Đã thu', 'Chênh lệch', 'Ngày TT', 'Trạng thái duyệt',
+              {['STT', 'Số ĐNTT', 'Ngày tạo', 'Ngày gửi duyệt', 'Mã KH', 'CTS phải thu', 'Đã thu', 'Chênh lệch', 'Ngày TT', 'Trạng thái duyệt',
                 'Số nợ', 'Nợ quá hạn', 'Công nợ thuế LUZ', 'Công nợ thuế CTS',
                 ...[1, 2, 3].flatMap(() => ['Thao tác', 'KT thực hiện', 'Thời gian', 'Note']), 'Thanh toán'].map((h, i) => <th key={i} className={th}>{h}</th>)}
             </tr>
           </thead>
           <tbody>
             {!loading && filtered.length === 0 && (
-              <tr><td colSpan={27} className="px-4 py-8 text-center text-gray-400">Không có ĐNTT nào phù hợp bộ lọc
+              <tr><td colSpan={28} className="px-4 py-8 text-center text-gray-400">Không có ĐNTT nào phù hợp bộ lọc
                 {createdDate ? ' (đang lọc theo Ngày tạo — bấm "Mọi ngày" để xem tất cả)' : ''}
-                {(paidFrom || paidTo) ? ' (đang lọc theo Ngày thanh toán, ĐNTT chưa thanh toán bị ẩn — bấm "Bỏ" cạnh Ngày thanh toán)' : ''}.</td></tr>
+                {(paidFrom || paidTo) ? ' (đang lọc theo Ngày thanh toán, ĐNTT chưa thanh toán bị ẩn — bấm "Bỏ" cạnh Ngày thanh toán)' : ''}
+                {(submitFrom || submitTo) ? ' (đang lọc theo Ngày gửi duyệt — bấm "Bỏ" cạnh Ngày gửi duyệt)' : ''}.</td></tr>
             )}
             {filtered.map((r, i) => (
               <tr key={r.id} className="hover:bg-gray-50">
@@ -424,6 +445,11 @@ const ApprovalTab = ({ profile, isAdmin, customers, sellers }) => {
                 <td className={`${td} text-center`}>{i + 1}</td>
                 <td className={td}><a href={dnttUrl(r.id)} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline font-medium" title="Mở chi tiết ĐNTT ở tab mới">{r.request_no || '—'}</a></td>
                 <td className={td}>{fmtDateOnlyVN(r.created_at)}</td>
+                {/* Lần Sale gửi duyệt gần nhất; gửi lại sau khi bị từ chối thì rê chuột xem lần gửi đầu */}
+                <td className={td}
+                  title={r.first_submitted_at && r.first_submitted_at !== r.submitted_at ? `Gửi duyệt lại — lần đầu: ${fmtDateTimeVN(r.first_submitted_at)}` : undefined}>
+                  {fmtDateTimeVN(r.submitted_at)}
+                </td>
                 <td className={td} title={r.customer_name || ''}>{r.customer_id}</td>
                 <td className={`${td} text-right`}>{money(r.cts_phai_thu)}</td>
                 <td className={`${td} text-right`}>{money(r.da_thu)}</td>

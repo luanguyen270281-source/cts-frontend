@@ -27,6 +27,7 @@ export const APPROVAL_EXPORT_COLUMNS = [
   { group: 'Thông tin ĐNTT', header: 'STT', width: 6, get: (_r, i) => i + 1 },
   { group: 'Thông tin ĐNTT', header: 'Số ĐNTT', width: 24, get: (r) => r.request_no || '' },
   { group: 'Thông tin ĐNTT', header: 'Ngày tạo', width: 12, get: (r) => fmtDateOnlyVN(r.created_at) },
+  { group: 'Thông tin ĐNTT', header: 'Ngày gửi duyệt', width: 17, get: (r) => fmtDateTimeVN(r.submitted_at) },
   { group: 'Thông tin ĐNTT', header: 'Mã KH', width: 12, get: (r) => r.customer_id || '' },
   { group: 'Thông tin ĐNTT', header: 'CTS phải thu', width: 16, num: true, get: (r) => numOrBlank(r.cts_phai_thu) },
   { group: 'Thông tin ĐNTT', header: 'Đã thu', width: 16, num: true, get: (r) => numOrBlank(r.da_thu) },
