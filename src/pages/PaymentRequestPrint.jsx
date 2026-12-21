@@ -311,7 +311,13 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
   // Hợp Đồng Ngoại Thương vẫn giữ nguyên là ô nhập tay như cũ.
   // CTS phải thu: Thanh Toán Hộ tự tính = Tổng tiền chuyển ngoại tệ (VNĐ quy đổi);
   // Hợp Đồng Ngoại Thương tự tính = Tổng tiền tệ thanh toán cho khách (Số tệ cộng dồn, không quy đổi VNĐ).
-  const ctsPhaiThuFor = (r) => isFx ? totalSoTe : totalTienChuyen;
+  // Có dữ liệu thật ở dòng chứng từ không (dòng trống hoàn toàn thì bỏ qua khi lưu).
+  const hasVoucherData = (r) => !!(num(r.ctsPhaiThu) || num(r.daThuKhach) || r.dienGiai.trim() || r.tyGiaRow !== '' || r.tienHangRow !== '');
+  // Thanh Toán Hộ: Tổng phải thu chỉ tính 1 LẦN — gắn vào dòng chứng từ đầu tiên có dữ liệu, các dòng sau phải thu = 0.
+  // (Trước đây dòng nào cũng nhận cả Tổng phải thu + Tổng chênh lệch → lưu xong mở lại mỗi dòng "Đã thu khách" = tổng,
+  // tổng thu khách bị nhân theo số dòng.)
+  const firstVoucherRow = voucherRows.find(hasVoucherData) || voucherRows[0];
+  const ctsPhaiThuFor = (r) => isFx ? totalSoTe : (r === firstVoucherRow ? totalTienChuyen : 0);
   const totalPhaiThu = isFx ? totalSoTe : totalTienChuyen;
   const totalThuKhach = voucherRows.reduce((s, r) => s + num(r.daThuKhach), 0);
   const chenhLech = totalThuKhach - totalPhaiThu; // III = II - I (áp dụng cho cả 2 luồng)
@@ -457,8 +463,7 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
     setRequestDate(todayISO());
   };
 
-  // Có dữ liệu thật ở dòng chứng từ / dòng ngoại tệ không (dòng trống hoàn toàn thì bỏ qua).
-  const hasVoucherData = (r) => !!(num(r.ctsPhaiThu) || num(r.daThuKhach) || r.dienGiai.trim() || r.tyGiaRow !== '' || r.tienHangRow !== '');
+  // Có dữ liệu thật ở dòng ngoại tệ không (dòng trống hoàn toàn thì bỏ qua). hasVoucherData: xem chỗ ctsPhaiThuFor.
   const hasFxData = (r) => !!(num(r.tyGia) || num(r.soTe) || r.noiDung.trim()
     || (wf && ((r.tenChuTK || '').trim() || (r.stk || '').trim() || r.qr)));
 
@@ -527,7 +532,9 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
           payment_request_no: savedRequestNo,
           // Phần chứng từ (để null nếu dòng chứng từ của lô này đã bỏ)
           goods_desc: (v?.dienGiai || (!isFx ? f?.noiDung : '')) || null,
-          deposit_vnd: v ? (!isFx ? chenhLech : totalSoTe) : null,
+          // Thanh Toán Hộ: Tiền hàng = phải thu CỦA DÒNG NÀY (dòng đầu = tổng, dòng sau = 0), Tiền cọc = Đã thu dòng này − phải thu dòng này
+          // → mở lại "Đã thu khách" = Tiền hàng + Tiền cọc = đúng số của dòng; cộng mọi lô = đúng tổng I, II, III.
+          deposit_vnd: v ? (!isFx ? num(v.daThuKhach) - ctsPhaiThuFor(v) : totalSoTe) : null,
           customer_paid_total: v ? (!isFx ? ctsPhaiThuFor(v) : (v.daThuKhach !== '' ? num(v.daThuKhach) : null)) : null,
           // Phần ngoại tệ (để null nếu dòng ngoại tệ của lô này đã bỏ)
           amount_cny: f ? num(f.soTe) : null,
@@ -764,7 +771,7 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
                 ) : (
                   <>
                     <input value={r.dienGiai} onChange={e => setVoucherField(i, 'dienGiai', e.target.value)} className="col-span-6 border border-gray-300 rounded-lg px-2 py-1.5 text-sm" />
-                    <div className="col-span-3 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right bg-gray-50 text-gray-600" title="Tự tính = Tổng tiền chuyển ngoại tệ (Tỷ giá × Số tệ)">
+                    <div className="col-span-3 border border-gray-200 rounded-lg px-2 py-1.5 text-sm text-right bg-gray-50 text-gray-600" title="Tự tính = Tổng tiền chuyển ngoại tệ (Tỷ giá × Số tệ), chỉ ghi ở dòng đầu; các dòng sau = 0">
                       {fmtNum(ctsPhaiThuFor(r))}
                     </div>
                     <MoneyInput value={r.daThuKhach} onChange={v => setVoucherField(i, 'daThuKhach', v)} className="col-span-2 border border-gray-300 rounded-lg px-2 py-1.5 text-sm text-right" />
