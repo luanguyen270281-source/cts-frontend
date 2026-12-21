@@ -307,8 +307,24 @@ export default function App() {
   // Chỉ tải "Theo dõi dòng tiền" khi thực sự cần (vào trang đó) — dữ liệu này riêng biệt,
   // không cần tải ngay lúc mở app.
   const CASH_FLOW_PAGES = ['cash_flow', 'payment_request', 'cny_fund', 'daily_payment_requests'];
+  // Mở giấy ĐNTT ở tab mới từ màn Duyệt ĐNTT (?dntt=<id>): chỉ cần vài lô của đúng ĐNTT đó → tải riêng các lô này,
+  // KHÔNG tải cả bảng dòng tiền (~4.000 dòng) như trước — mở nhiều tab cùng lúc không còn lag.
+  // { id, rows }: rows = null nghĩa là tải riêng bị lỗi → quay về tải cả bảng như cũ.
+  const [dnttOnlyBatches, setDnttOnlyBatches] = useState(null);
+  const dnttOnlyMode = page === 'payment_request' && !!paymentRequestDnttId && !paymentRequestBatchIds
+    && !(dnttOnlyBatches?.id === paymentRequestDnttId && dnttOnlyBatches.rows === null);
   useEffect(() => {
-    if (!session || cashFlowLoaded || !CASH_FLOW_PAGES.includes(page)) return;
+    if (!session || cashFlowLoaded || !dnttOnlyMode || dnttOnlyBatches?.id === paymentRequestDnttId) return;
+    const id = paymentRequestDnttId;
+    api.listCashFlowBatchesByRequest(id)
+      .then(rows => setDnttOnlyBatches({ id, rows }))
+      .catch(e => {
+        console.error('Không tải riêng được các lô của ĐNTT, tải cả bảng dòng tiền:', e.message);
+        setDnttOnlyBatches({ id, rows: null });
+      });
+  }, [session, cashFlowLoaded, dnttOnlyMode, paymentRequestDnttId, dnttOnlyBatches]);
+  useEffect(() => {
+    if (!session || cashFlowLoaded || !CASH_FLOW_PAGES.includes(page) || dnttOnlyMode) return;
     (async () => {
       try {
         const rows = await api.listCashFlowBatches();
@@ -318,7 +334,7 @@ export default function App() {
         console.error('Không tải được dữ liệu dòng tiền:', e.message);
       }
     })();
-  }, [session, page, cashFlowLoaded]);
+  }, [session, page, cashFlowLoaded, dnttOnlyMode]);
 
   // Trạng thái duyệt ĐNTT cho cột/lọc ở Tổng hợp chung — tải lại mỗi lần vào trang (nhẹ: chỉ id + status)
   useEffect(() => {
@@ -751,8 +767,11 @@ export default function App() {
           onOpenPaymentRequest={(customerId, reqNo, batchIds) => { setPaymentRequestCustomerId(customerId); setPaymentRequestReqNo(reqNo ?? null); setPaymentRequestBatchIds(batchIds || null); setPaymentRequestDnttId(null); setPaymentRequestReturnPage('cash_flow'); setPage('payment_request'); }} />;
       case 'payment_request': {
         // Mở từ màn Duyệt ĐNTT / có danh sách lô: phải đợi dữ liệu dòng tiền tải xong mới dựng giấy (form chỉ đọc dữ liệu 1 lần lúc mở)
-        if ((paymentRequestDnttId || paymentRequestBatchIds) && !cashFlowLoaded) return <PageLoadingFallback />;
-        const dnttBatches = paymentRequestDnttId ? cashFlowBatches.filter(b => b.request_id === paymentRequestDnttId) : null;
+        // Đã tải cả bảng thì dùng cả bảng; chưa thì dùng các lô tải riêng của ĐNTT này (xem dnttOnlyBatches ở trên)
+        const prSource = cashFlowLoaded ? cashFlowBatches
+          : (dnttOnlyMode && dnttOnlyBatches?.id === paymentRequestDnttId ? dnttOnlyBatches.rows : null);
+        if ((paymentRequestDnttId || paymentRequestBatchIds) && !prSource) return <PageLoadingFallback />;
+        const dnttBatches = paymentRequestDnttId ? prSource.filter(b => b.request_id === paymentRequestDnttId) : null;
         const dnttBatchIds = dnttBatches ? dnttBatches.map(b => b.id) : null;
         // Mở ở tab mới (?dntt=) thì chỉ biết id ĐNTT → lấy khách hàng + số ĐNTT từ chính các lô của ĐNTT
         const prCustomerId = paymentRequestCustomerId || dnttBatches?.[0]?.customer_id || '';
@@ -768,7 +787,7 @@ export default function App() {
         return <PaymentRequestPrint
           customerId={prCustomerId} customer={customers[prCustomerId]}
           requestNo={prReqNo} batchIds={dnttBatchIds || paymentRequestBatchIds} docLabel="Thanh Toán Hộ"
-          batches={cashFlowBatches} customers={customers} sellers={sellers}
+          batches={prSource || cashFlowBatches} customers={customers} sellers={sellers}
           myName={profile?.full_name || ''} myPhone={profile?.phone || ''}
           onSave={saveCashFlowBatch} onDelete={deleteCashFlowBatchRow} onSelectCustomer={setPaymentRequestCustomerId}
           onClose={() => setPage(paymentRequestReturnPage)} />;

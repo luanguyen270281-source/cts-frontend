@@ -597,6 +597,16 @@ export const api = {
     return all;
   },
 
+  // Chỉ các lô của 1 ĐNTT (thường 1–8 dòng). Dùng khi mở giấy ĐNTT ở tab mới từ màn Duyệt ĐNTT:
+  // trước đây mỗi tab tải cả bảng (~4.000 dòng, ~1,2 MB, 5 lượt gọi) → mở nhiều tab cùng lúc bị lag.
+  async listCashFlowBatchesByRequest(requestId) {
+    const { data, error } = await supabase
+      .from('cash_flow_batches').select('*').eq('request_id', requestId)
+      .order('order_date', { ascending: false });
+    if (error) throw new Error(error.message);
+    return data || [];
+  },
+
   async upsertCashFlowBatch(id, fields) {
     const { data: s } = await supabase.auth.getSession();
     const payload = { ...fields, updated_at: new Date().toISOString() };
