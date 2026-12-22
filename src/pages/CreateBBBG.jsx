@@ -16,6 +16,10 @@ import { pdfFirstPageToImage } from '../lib/pdfToImage';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue } from '../utils/customerOptions';
 import { buildSellerOptions } from '../utils/sellerOptions';
 
+// So sánh số hóa đơn bỏ qua số 0 ở đầu ("00007930" = "7930")
+const invoiceNoKey = (no) => String(no || '').trim().replace(/^0+/, '');
+const digits = (v) => String(v || '').replace(/\D/g, '');
+
 export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAdmin = false, profile = null, saleProfiles = [], onCreateCustomer, onUpdateSeller }) => {
   const [editingCustomer, setEditingCustomer] = useState(false);
   const [editingSeller, setEditingSeller] = useState(false);
@@ -81,30 +85,60 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
     })),
   ];
 
+  // Bảng hàng đang lấy từ đâu: 'ddh' = theo ĐĐH đã gắn | 'saved' = hàng đã lưu (vừa mở Sửa) | 'invoice' = hóa đơn có sẵn | 'ai' = AI đọc hóa đơn.
+  // Hàng lấy từ hóa đơn là số thực tế → đổi công ty / ĐĐH KHÔNG được đè lên, chỉ lấy lại từ ĐĐH khi người dùng bấm nút.
+  // Dùng kèm ref vì ĐĐH tải bất đồng bộ: lúc tải xong phải xem nguồn hàng MỚI NHẤT, không phải lúc bắt đầu tải.
+  const [goodsSource, setGoodsSourceState] = useState(isEdit ? 'saved' : 'ddh');
+  const goodsSourceRef = useRef(goodsSource);
+  const setGoodsSource = (v) => { goodsSourceRef.current = v; setGoodsSourceState(v); };
+  const ownImageRef = useRef(false); // ảnh hóa đơn do người dùng tự đưa lên → không thay bằng ảnh của ĐĐH
+  const ddhLoadRef = useRef(0); // chỉ nhận kết quả của lần tải ĐĐH mới nhất
+  const [ddhInvoiceNo, setDdhInvoiceNo] = useState(''); // số hóa đơn ghi trên ĐĐH đang gắn, để cảnh báo khi lệch
+  const [appliedInvoice, setAppliedInvoice] = useState(null); // hóa đơn có sẵn vừa áp dụng
+
+  // Lấy dữ liệu ĐĐH (d = null: không gắn ĐĐH nào). Hàng chỉ đổi khi bảng hàng đang theo ĐĐH.
+  const loadFromDDH = (d, { withImage, withInvoiceNo, onError }) => {
+    const loadNo = ++ddhLoadRef.current;
+    if (goodsSourceRef.current === 'saved') setGoodsSource('ddh');
+    const fill = (data) => {
+      if (goodsSourceRef.current === 'ddh') setGoods(data?.goods?.length ? data.goods : []);
+      if (withImage && !ownImageRef.current) setVatInvoiceImage(data?.vatInvoiceImage || null);
+      if (withInvoiceNo) setSourceInvoiceNo(prev => (goodsSourceRef.current !== 'ddh' && prev) || data?.invoiceNo || '');
+      setDdhInvoiceNo(data?.invoiceNo || '');
+    };
+    if (!d) { fill(null); return; }
+    api.getContractFull(d.id)
+      .then(res => { if (loadNo === ddhLoadRef.current) fill(res?.data); })
+      .catch(onError);
+  };
+
+  // Tự gắn HĐNT/ĐĐH mới nhất của cặp KH + bên bán. Khi SỬA: giữ nguyên hàng + liên kết đã lưu, chỉ tự gắn lại
+  // khi người dùng thật sự đổi sang cặp khác.
+  const pairChangedRef = useRef(false);
   useEffect(() => {
+    if (isEdit && !pairChangedRef.current) {
+      if (customerId === (editData.customerId || '') && sellerId === (editData.sellerId || '')) return;
+      pairChangedRef.current = true;
+    }
     setHdntId(matchingHDNTs[0]?.contractId || '');
     const d = matchingDDHs[0];
     setDdhId(d?.contractId || '');
-    if (!d) { setGoods([]); if (!isEdit) setVatInvoiceImage(null); return; }
-    api.getContractFull(d.id)
-      .then(res => {
-        setGoods(res?.data?.goods?.length ? res.data.goods : []);
-        if (!isEdit) setVatInvoiceImage(res?.data?.vatInvoiceImage || null);
-      })
-      .catch(e => console.error('Không tải được dữ liệu ĐĐH:', e.message));
+    loadFromDDH(d, { withImage: !isEdit, onError: e => console.error('Không tải được dữ liệu ĐĐH:', e.message) });
   }, [customerId, sellerId, allHDNTs, allDDHs]);
 
   const selectDDH = (id) => {
     setDdhId(id);
-    const d = allDDHs.find(x => x.contractId === id);
-    if (!d) { setGoods([]); setVatInvoiceImage(null); setSourceInvoiceNo(''); return; }
-    api.getContractFull(d.id)
-      .then(res => {
-        setGoods(res?.data?.goods?.length ? res.data.goods : []);
-        setVatInvoiceImage(res?.data?.vatInvoiceImage || null);
-        setSourceInvoiceNo(res?.data?.invoiceNo || '');
-      })
-      .catch(e => alert('Không tải được dữ liệu ĐĐH: ' + e.message));
+    loadFromDDH(allDDHs.find(x => x.contractId === id), {
+      withImage: true, withInvoiceNo: true, onError: e => alert('Không tải được dữ liệu ĐĐH: ' + e.message),
+    });
+  };
+
+  // Người dùng chủ động bỏ hàng của hóa đơn, lấy lại hàng + ảnh + số hóa đơn từ ĐĐH đang gắn
+  const takeGoodsFromDDH = () => {
+    setGoodsSource('ddh');
+    setAppliedInvoice(null);
+    ownImageRef.current = false;
+    selectDDH(ddhId);
   };
 
   const fileRef2 = useRef();
@@ -115,6 +149,7 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
     try {
       if (file.type === 'application/pdf') {
         const img = await pdfFirstPageToImage(file);
+        ownImageRef.current = true;
         setVatInvoiceImage({ data: img.base64, mediaType: img.mediaType });
       } else {
         const base64 = await new Promise((res, rej) => {
@@ -123,6 +158,7 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
           r.onerror = rej;
           r.readAsDataURL(file);
         });
+        ownImageRef.current = true;
         setVatInvoiceImage({ data: base64, mediaType: file.type });
       }
     } catch (err) {
@@ -144,13 +180,17 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
         r.readAsDataURL(file);
       });
       const result = await api.readVAT(base64, file.type);
+      setGoodsSource('ai');
+      setAppliedInvoice(null);
       setGoods(result.goods || []);
       // Tự đính kèm hóa đơn VAT thực tế vừa upload (ưu tiên hơn hóa đơn lấy từ ĐĐH, vì là bản quyết toán cuối).
       try {
         if (file.type === 'application/pdf') {
           const img = await pdfFirstPageToImage(file);
+          ownImageRef.current = true;
           setVatInvoiceImage({ data: img.base64, mediaType: img.mediaType });
         } else {
+          ownImageRef.current = true;
           setVatInvoiceImage({ data: base64, mediaType: file.type });
         }
       } catch (attachErr) {
@@ -166,7 +206,14 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
 
   // Chọn nhanh từ hóa đơn đã nhập Excel sẵn — tự điền hàng hóa + Khách hàng + Bên bán (không đổi ảnh đính kèm)
   const applyInvoiceGoods = async (inv) => {
+    // Đổi sang khách khác thì bỏ nhánh đang chọn (nhánh là của khách cũ)
+    const pickCustomer = (id) => { if (id !== customerId) setBranchIndex(null); setCustomerId(id); };
+    // Đổi sang bên bán khác thì bỏ thông tin bên bán sửa riêng / đã lưu của bên bán cũ
+    const pickSeller = (id) => { if (id !== sellerId) setSellerOverride(null); setSellerId(id); };
+
     setAiError('');
+    setGoodsSource('invoice');
+    setAppliedInvoice(inv);
     setGoods(inv.goods || []);
     setSourceInvoiceNo(inv.invoice_no || '');
 
@@ -180,11 +227,11 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
     }
 
     if (matchedCustomerId) {
-      setCustomerId(matchedCustomerId);
+      pickCustomer(matchedCustomerId);
     } else if (inv.customer_name && onCreateCustomer) {
       const newId = inv.customer_code || `AUTO-${inv.invoice_no}`;
       if (customers[newId]) {
-        setCustomerId(newId);
+        pickCustomer(newId);
       } else {
         try {
           await onCreateCustomer(newId, {
@@ -196,7 +243,7 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
               : { code: '', name: '', accountId: '' },
             departmentId: '',
           });
-          setCustomerId(newId);
+          pickCustomer(newId);
         } catch (err) {
           alert('Không tự tạo được khách hàng mới từ hóa đơn: ' + err.message);
         }
@@ -206,12 +253,12 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
     if (inv.seller_tax_code) {
       const targetTax = inv.seller_tax_code.replace(/\D/g, '');
       const found = Object.entries(sellers).find(([, s]) => (s.taxCode || '').replace(/\D/g, '') === targetTax && targetTax);
-      if (found) { setSellerId(found[0]); return; }
+      if (found) { pickSeller(found[0]); return; }
     }
     if (inv.seller_name) {
       const target = normalizeText(inv.seller_name);
       const found = Object.entries(sellers).find(([, s]) => normalizeText(s.companyName) === target);
-      if (found) setSellerId(found[0]);
+      if (found) pickSeller(found[0]);
     }
   };
 
@@ -236,6 +283,26 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
     window.addEventListener('paste', onPaste);
     return () => window.removeEventListener('paste', onPaste);
   }, []);
+
+  // Cảnh báo khi công ty / ĐĐH đang chọn không khớp với hóa đơn đã áp dụng — chỉ nhắc, không chặn lưu
+  const linkedDDH = allDDHs.find(d => d.contractId === ddhId);
+  const mismatches = [];
+  if (appliedInvoice) {
+    const inv = appliedInvoice;
+    const sameName = (a, b) => normalizeText(a) === normalizeText(b);
+    const customerOk = !inv.customer_name || (inv.customer_code && inv.customer_code === customerId)
+      || sameName(inv.customer_name, customer.companyName) || sameName(inv.customer_name, rawCustomer.companyName);
+    const sellerOk = !inv.seller_name || (digits(inv.seller_tax_code) && digits(inv.seller_tax_code) === digits(seller.taxCode))
+      || sameName(inv.seller_name, seller.companyName);
+    if (!customerOk) mismatches.push(`Hóa đơn ${inv.invoice_no} là của khách "${inv.customer_name}", nhưng đang chọn "${customer.companyName || 'chưa chọn'}".`);
+    if (!sellerOk) mismatches.push(`Hóa đơn ${inv.invoice_no} do "${inv.seller_name}" bán, nhưng đang chọn "${seller.companyName || 'chưa chọn'}".`);
+  }
+  if (linkedDDH && customerId && sellerId && (linkedDDH.customerId !== customerId || linkedDDH.sellerId !== sellerId)) {
+    mismatches.push(`ĐĐH ${ddhId} là của khách hàng hoặc bên bán khác với công ty đang chọn.`);
+  }
+  if (goodsSource === 'invoice' && ddhId && ddhInvoiceNo && invoiceNoKey(ddhInvoiceNo) !== invoiceNoKey(sourceInvoiceNo)) {
+    mismatches.push(`ĐĐH đang gắn ghi hóa đơn ${ddhInvoiceNo}, khác hóa đơn ${sourceInvoiceNo || '(trống)'}. Kiểm tra lại ô Gắn ĐĐH và ảnh hóa đơn đính kèm.`);
+  }
 
   const autoContractId = buildContractId({ type: 'BBBG', date, saleCode, stt, sellerName: seller.companyName, customerName: customer.companyName });
   const contractId = idOverride !== null ? idOverride : autoContractId;
@@ -351,7 +418,20 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
         {Object.keys(sellers).length === 0 && (
           <Alert type="warn">Chưa có công ty bên bán. <button onClick={() => setPage('settings')} className="underline font-medium">Thêm ngay →</button></Alert>
         )}
-        {customerId && sellerId && ddhId && <Alert type="info">🔗 Đã gắn ĐĐH <strong>{ddhId}</strong> — hàng hóa tự động lấy từ ĐĐH này (có thể chỉnh sửa bên dưới).</Alert>}
+        {customerId && sellerId && ddhId && (goodsSource === 'ddh' || goodsSource === 'saved') && (
+          <Alert type="info">🔗 Đã gắn ĐĐH <strong>{ddhId}</strong> — {goodsSource === 'saved'
+            ? 'bảng hàng bên dưới là hàng đã lưu của biên bản này; chọn ĐĐH khác thì sẽ lấy hàng theo ĐĐH đó.'
+            : 'hàng hóa tự động lấy từ ĐĐH này (có thể chỉnh sửa bên dưới).'}</Alert>
+        )}
+        {(goodsSource === 'invoice' || goodsSource === 'ai') && (
+          <Alert type="info">
+            📦 Bảng hàng đang lấy từ <strong>{goodsSource === 'invoice' ? `hóa đơn ${appliedInvoice?.invoice_no || ''}` : 'hóa đơn AI đọc'}</strong> — đổi công ty hoặc ĐĐH sẽ không làm thay đổi hàng.
+            {ddhId && <> Đang gắn ĐĐH <strong>{ddhId}</strong>. <button type="button" onClick={takeGoodsFromDDH} className="underline font-medium">Lấy lại hàng từ ĐĐH này</button></>}
+          </Alert>
+        )}
+        {mismatches.length > 0 && (
+          <Alert type="warn">{mismatches.map(m => <div key={m}>⚠️ {m}</div>)}</Alert>
+        )}
         {customerId && sellerId && stt && (
           <ContractIdPreview
             id={contractId}
@@ -387,7 +467,7 @@ export const CreateBBBG = ({ sellers, customers, onSave, setPage, editData, isAd
               <img src={`data:${vatInvoiceImage.mediaType};base64,${vatInvoiceImage.data}`} alt="Hóa đơn VAT" className="h-16 w-16 object-cover rounded border border-gray-300" />
               <div className="flex-1 text-sm text-gray-600">Đã có hóa đơn đính kèm (tự lấy từ ĐĐH đã gắn, hoặc đính kèm riêng) — sẽ in/xuất file kèm theo biên bản này.</div>
               <button onClick={() => fileRef2.current.click()} className="text-blue-600 hover:text-blue-800 text-sm font-medium">Đổi ảnh khác</button>
-              <button onClick={() => setVatInvoiceImage(null)} className="text-red-500 hover:text-red-700 text-sm font-medium">✕ Gỡ</button>
+              <button onClick={() => { ownImageRef.current = false; setVatInvoiceImage(null); }} className="text-red-500 hover:text-red-700 text-sm font-medium">✕ Gỡ</button>
             </div>
           ) : (
             <div className="text-sm text-gray-400 italic">
