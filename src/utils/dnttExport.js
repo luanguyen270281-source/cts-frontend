@@ -2,9 +2,10 @@
 // exceljs được tải riêng (dynamic import) chỉ khi bấm nút xuất, không làm nặng lúc mở web.
 import { WORKSHOP_SOURCES, joinAccount, dnttStatusLabel, fmtDateTimeVN, fmtDateOnlyVN, decisionLabel, levelName } from './dntt';
 
-const loadExcel = async () => (await import('exceljs')).default;
+// Các hàm dưới đây dùng chung với file xuất của HĐNT (hdntExport.js)
+export const loadExcel = async () => (await import('exceljs')).default;
 
-const downloadWorkbook = async (wb, fileName) => {
+export const downloadWorkbook = async (wb, fileName) => {
   const buf = await wb.xlsx.writeBuffer();
   const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const url = URL.createObjectURL(blob);
@@ -14,13 +15,13 @@ const downloadWorkbook = async (wb, fileName) => {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 };
 
-const todayStamp = () => {
+export const todayStamp = () => {
   const d = new Date();
   return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
 };
 
-const numOrBlank = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
-const actorText = (name, decision) => (name ? `${name}${decision ? ` — ${decisionLabel(decision)}` : ''}` : '');
+export const numOrBlank = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
+export const actorText = (name, decision) => (name ? `${name}${decision ? ` — ${decisionLabel(decision)}` : ''}` : '');
 
 // 22 cột dữ liệu = bảng màn duyệt bỏ checkbox + 3 cột Thao tác của 3 cấp duyệt + cột Thanh toán (Q23 theo đề xuất)
 export const APPROVAL_EXPORT_COLUMNS = [
@@ -45,7 +46,7 @@ export const APPROVAL_EXPORT_COLUMNS = [
   ]),
 ];
 
-const styleHeader = (row) => {
+export const styleHeader = (row) => {
   row.font = { bold: true };
   row.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
   row.eachCell(c => {
@@ -82,7 +83,7 @@ export async function exportApprovalList(rows) {
 
 // Ảnh → { image: buffer cho exceljs, size: kích thước thật (px) để giữ đúng tỉ lệ khi chèn }.
 // exceljs chỉ nhận jpeg/png/gif; webp... đổi sang png bằng canvas.
-async function imageForExcel(blob, mediaType) {
+export async function imageForExcel(blob, mediaType) {
   const ext = { 'image/jpeg': 'jpeg', 'image/jpg': 'jpeg', 'image/png': 'png', 'image/gif': 'gif' }[mediaType || blob.type];
   const bmp = await createImageBitmap(blob).catch(e => { if (!ext) throw e; return null; });
   const size = bmp ? { w: bmp.width, h: bmp.height } : null;

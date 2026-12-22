@@ -9,7 +9,7 @@ import { fmtNum } from '../helpers';
 import { PaymentRequestPrint } from './PaymentRequestPrint';
 import { CashFlowPage } from './CashFlowPage';
 
-export const FxContractSummary = ({ batches = [], customers = {}, sellers = {}, isAdmin = false, onSave, onDelete, onOpenPaymentRequest }) => {
+export const FxContractSummary = ({ batches = [], customers = {}, sellers = {}, isAdmin = false, onSave, onDelete, onOpenPaymentRequest, requestStatuses = {}, showHdntStatus = false }) => {
   const [search, setSearch] = useState('');
   const [printCustomerId, setPrintCustomerId] = useState(null);
   const [detailCustomerId, setDetailCustomerId] = useState(undefined); // undefined = không xem chi tiết; '' = xem tất cả; 'CTSxxx' = 1 khách
@@ -47,7 +47,7 @@ export const FxContractSummary = ({ batches = [], customers = {}, sellers = {}, 
   if (detailCustomerId !== undefined) {
     return (
       <CashFlowPage
-        isFxContract
+        isFxContract requestStatuses={requestStatuses} showHdntStatus={showHdntStatus}
         batches={batches} customers={customers} sellers={sellers} isAdmin={isAdmin}
         onSave={onSave} onDelete={onDelete}
         initialCustomerFilter={detailCustomerId}
