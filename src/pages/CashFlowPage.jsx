@@ -10,6 +10,7 @@ import { siblingBatchIds } from '../utils/paymentRequestGroup';
 import { api } from '../lib/api';
 import { buildSellerOptions } from '../utils/sellerOptions';
 import { DNTT_STATUSES, dnttStatusLabel, dnttStatusCls } from '../utils/dntt';
+import { HDNT_STATUSES, hdntStatusLabel, hdntStatusCls } from '../utils/hdnt';
 
 const num = (v) => Number(v) || 0;
 const EMPTY_SET = new Set();
@@ -208,6 +209,11 @@ const COLS_FX = [
   { key: 'sale_name_display', label: 'Tên Sale', type: 'saleInfo', w: 160 },
 ];
 
+// Đã bật quy trình duyệt HĐNT: thêm cột Trạng thái duyệt (của cả hợp đồng) ngay sau Số đề nghị TT → chữ cái cột trong công thức lùi 1.
+const COLS_FX_STATUS = COLS_FX.flatMap(c => (c.key === 'payment_request_no'
+  ? [c, { key: 'dntt_status', label: 'Trạng thái duyệt', type: 'dnttStatus', w: 115, group1: 'Thông tin khách hàng' }]
+  : [{ ...c, ...(c.formula ? { formula: { 'E×F': 'F×G', 'H-I': 'I-J' }[c.formula] } : {}) }]));
+
 const ALL_COLS_FOR_TYPES = [...COLS, ...COLS_FX];
 const NUMBER_KEYS = ALL_COLS_FOR_TYPES.filter(c => c.type === 'number').map(c => c.key);
 const DATE_KEYS = ALL_COLS_FOR_TYPES.filter(c => c.type === 'date').map(c => c.key);
@@ -313,8 +319,12 @@ const Cell = ({ col, value, onChange, onBlur, disabled }) => {
   return <input type="text" value={value ?? ''} disabled={disabled} onChange={e => onChange(e.target.value)} onBlur={onBlur} className={common} />;
 };
 
-export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdmin = false, saleProfiles = [], onSave, onDelete, initialCustomerFilter = '', onBack, onOpenPaymentRequest, isFxContract = false, requestStatuses = {} }) => {
-  const baseCols = (isFxContract ? COLS_FX : COLS).filter(c => isAdmin || c.type !== 'saleInfo'); // Hợp đồng ngoại thương dùng bộ cột rút gọn riêng; Mã/Tên Sale chỉ admin thấy
+export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdmin = false, saleProfiles = [], onSave, onDelete, initialCustomerFilter = '', onBack, onOpenPaymentRequest, isFxContract = false, requestStatuses = {}, showHdntStatus = false }) => {
+  // HĐNT: requestStatuses chỉ có các phiếu theo quy trình duyệt mới (trạng thái hợp đồng); ĐNTT Thanh toán hộ: 7 trạng thái như cũ
+  const statusLabel = isFxContract ? hdntStatusLabel : dnttStatusLabel;
+  const statusCls = isFxContract ? hdntStatusCls : dnttStatusCls;
+  const isNewHdnt = (row) => isFxContract && !!row.dntt_status;
+  const baseCols = (isFxContract ? (showHdntStatus ? COLS_FX_STATUS : COLS_FX) : COLS).filter(c => isAdmin || c.type !== 'saleInfo'); // Hợp đồng ngoại thương dùng bộ cột rút gọn riêng; Mã/Tên Sale chỉ admin thấy
 
   // ── Cho phép KÉO GIÃN / THU HẸP độ rộng cột ─────────────────────────
   // Lưu độ rộng người dùng tùy chỉnh theo key cột (ghi đè giá trị w mặc định).
@@ -400,7 +410,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
     const matchCustomer = !customerFilter || b.customer_id === customerFilter;
     const matchSeller = !sellerFilter || b.seller_id === sellerFilter;
     const matchDate = !dateFilter || b.customer_paid_date === dateFilter;
-    const matchStatus = isFxContract || !statusFilter || b.dntt_status === statusFilter;
+    const matchStatus = !statusFilter || b.dntt_status === statusFilter;
     return matchSearch && matchCustomer && matchSeller && matchDate && matchStatus;
   }).sort((a, b) => {
     // Mới nhất lên đầu: ưu tiên ngày đề nghị (order_date), rồi tới thời gian tạo bản ghi (created_at)
@@ -491,7 +501,8 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
         const it = rest[idx];
         const patch = { batch_code: null };
         const origReq = (it.row.payment_request_no ?? '').toString().trim();
-        if (origReq) patch.payment_request_no = `${origReq}-${idx + 2}`;
+        // Phiếu HĐNT theo quy trình duyệt: giữ nguyên số phiếu, chỉ bỏ Mã lô chung
+        if (origReq && !isNewHdnt(it.row)) patch.payment_request_no = `${origReq}-${idx + 2}`;
         await onSave(it.row.id, patch);
       }
     } catch (e) {
@@ -768,7 +779,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
             content = label ? <span className="whitespace-normal break-words leading-snug">{label}</span> : <span className="text-gray-400">—</span>;
           } else if (col.type === 'dnttStatus') {
             const same = commonValue('dntt_status');
-            content = same ? <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${dnttStatusCls(same)}`}>{dnttStatusLabel(same)}</span> : <span className="text-gray-400">—</span>;
+            content = same ? <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${statusCls(same)}`}>{statusLabel(same)}</span> : <span className="text-gray-400">—</span>;
           } else if (col.key === 'customer_code_display') {
             const same = commonValue('customer_id');
             content = same ? <span className="text-gray-500">{same}</span> : <span className="text-gray-400">—</span>;
@@ -877,7 +888,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
           if (col.type === 'dnttStatus') {
             return (
               <td key={col.key} style={{ minWidth: col.w, whiteSpace: "nowrap" }} className="border-r border-gray-100 px-2 py-1.5 text-sm">
-                {row.dntt_status ? <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${dnttStatusCls(row.dntt_status)}`}>{dnttStatusLabel(row.dntt_status)}</span> : ''}
+                {row.dntt_status ? <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${statusCls(row.dntt_status)}`}>{statusLabel(row.dntt_status)}</span> : ''}
               </td>
             );
           }
@@ -982,7 +993,8 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
         {!isNew && (
           <td className={`sticky right-0 px-2 border-l border-gray-200 whitespace-nowrap ${isChild ? 'bg-white' : 'bg-yellow-50'}`}>
             {saving === row.id && <span className="text-xs text-blue-500 mr-2">Đang lưu...</span>}
-            <button onClick={() => Promise.resolve(onDelete(row.id)).catch(e => alert('Không xoá được: ' + e.message))} className="text-red-500 hover:text-red-700 text-xs">Xóa</button>
+            {/* Phiếu HĐNT theo quy trình duyệt chỉ xoá ở màn Đề nghị TT - HĐNT (database cũng chặn) */}
+            {!isNewHdnt(row) && <button onClick={() => Promise.resolve(onDelete(row.id)).catch(e => alert('Không xoá được: ' + e.message))} className="text-red-500 hover:text-red-700 text-xs">Xóa</button>}
           </td>
         )}
         {isNew && <td className="sticky right-0 bg-blue-50/40 px-2 border-l border-gray-200"></td>}
@@ -1002,7 +1014,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
         let val;
         if (col.type === 'computed') val = computedMap[col.key];
         else if (col.type === 'customerCode') val = row.customer_id;
-        else if (col.type === 'dnttStatus') val = dnttStatusLabel(row.dntt_status);
+        else if (col.type === 'dnttStatus') val = statusLabel(row.dntt_status);
         else if (col.type === 'customer') val = customerDisplayLabel(row);
         else if (col.type === 'seller') val = sellerLabel(row.seller_id);
         else if (col.type === 'saleInfo') {
@@ -1064,11 +1076,11 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
         <input type="date" value={dateFilter} onChange={e => setDateFilter(e.target.value)}
           className="border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-300" />
         {dateFilter && <button onClick={() => setDateFilter('')} className="text-xs text-gray-400 hover:text-gray-600 underline">Bỏ lọc ngày</button>}
-        {!isFxContract && (
-          <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} title="Trạng thái duyệt ĐNTT"
+        {(!isFxContract || showHdntStatus) && (
+          <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} title={isFxContract ? 'Trạng thái duyệt HĐNT' : 'Trạng thái duyệt ĐNTT'}
             className="border border-gray-300 rounded-lg px-3 py-2.5 text-sm bg-white min-w-[180px] focus:outline-none focus:ring-2 focus:ring-blue-300">
             <option value="">Tất cả trạng thái duyệt</option>
-            {DNTT_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+            {(isFxContract ? HDNT_STATUSES : DNTT_STATUSES).map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
         )}
       </div>

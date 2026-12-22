@@ -5,6 +5,7 @@ import { fmtNum, numberToWords, formatThousands } from '../helpers';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue } from '../utils/customerOptions';
 import { SearchableSelect } from '../components/SearchableSelect';
 import { api } from '../lib/api';
+import { fmtCny, cnyToWords } from '../utils/hdnt';
 import { buildSellerOptions } from '../utils/sellerOptions';
 import {
   DNTT_CLASSIFICATIONS, DNTT_EDITABLE, dnttStatusLabel, dnttStatusCls, LEGACY_LABEL, fmtDateTimeVN, HISTORY_ACTION_LABEL,
@@ -14,15 +15,15 @@ const newUUID = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-
 
 // Ảnh thanh toán / ảnh QR hiện thẳng trên trang (ảnh nhỏ), bấm vào phóng to ngay tại trang — không mở tab mới.
 // Dùng <a> (không phải <button>) để vẫn bấm xem được khi form bị khoá (<fieldset disabled>).
-const DnttThumb = ({ file, className, onOpen }) => {
+export const DnttThumb = ({ file, className, onOpen, bucket }) => {
   const [url, setUrl] = useState(null);
   const [err, setErr] = useState('');
   useEffect(() => {
     let off = false;
     setUrl(null); setErr('');
-    api.dnttImageUrl(file.path).then(u => { if (!off) setUrl(u); }).catch(e => { if (!off) setErr(e.message); });
+    api.dnttImageUrl(file.path, bucket).then(u => { if (!off) setUrl(u); }).catch(e => { if (!off) setErr(e.message); });
     return () => { off = true; };
-  }, [file.path]);
+  }, [file.path, bucket]);
   return (
     <a href="#" onClick={(e) => { e.preventDefault(); if (url) onOpen({ url, name: file.name || '' }); }}
       title={err ? `Không tải được ảnh: ${err}` : 'Bấm để phóng to'}
@@ -33,7 +34,7 @@ const DnttThumb = ({ file, className, onOpen }) => {
 };
 
 // Khung phóng to ảnh ngay trên trang. Bấm ra ngoài / nút ✕ / phím Esc để đóng.
-const ImagePreview = ({ image, onClose }) => {
+export const ImagePreview = ({ image, onClose }) => {
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -62,7 +63,7 @@ const imagesFromTransfer = (dt) => {
 
 // Ô dán ảnh: bấm vào ô (ô sáng viền xanh) rồi Ctrl+V ảnh chụp màn hình / ảnh đã copy, hoặc kéo thả file ảnh vào.
 // Ảnh dán vẫn đi qua đúng đường tải lên như chọn file (nén 1400px / JPEG, giới hạn 2 MB).
-const PasteZone = ({ onFiles, multiple, disabled, className = '', children, title }) => {
+export const PasteZone = ({ onFiles, multiple, disabled, className = '', children, title }) => {
   const [msg, setMsg] = useState('');
   const [over, setOver] = useState(false);
   const take = (e, dt) => {
@@ -105,7 +106,7 @@ const PRINT_STYLE = `
 
 // Lấy ngày hôm nay theo GIỜ ĐỊA PHƯƠNG (VN), KHÔNG dùng toISOString() vì hàm đó trả giờ UTC —
 // làm việc sau 17h giờ VN thì UTC vẫn là hôm trước, gây lùi 1 ngày.
-const todayISO = () => {
+export const todayISO = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
@@ -121,7 +122,7 @@ const blankFxRow = () => ({ id: null, noiDung: '', tyGia: '', soTe: '', tenChuTK
 
 // Ô nhập số hiển thị có dấu chấm phân cách hàng nghìn (VD: 1.000.000) ngay khi gõ.
 // allowDecimal=true (dùng cho Số tệ) cho phép gõ cả số thập phân, không tự format dấu phân cách khi đang gõ.
-const MoneyInput = ({ value, onChange, className, allowDecimal = false }) => {
+export const MoneyInput = ({ value, onChange, className, allowDecimal = false }) => {
   if (allowDecimal) {
     // Hiện dấu chấm phân cách hàng nghìn ở phần nguyên, dấu phẩy cho phần thập phân (kiểu VN) —
     // vẫn lưu giá trị chuẩn (dùng dấu chấm cho thập phân) để tính toán không bị sai.
@@ -157,7 +158,169 @@ const MoneyInput = ({ value, onChange, className, allowDecimal = false }) => {
   );
 };
 
-export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: initialCustomer, batches: initialBatches, requestNo = null, batchIds = null, docLabel = '', customers = {}, sellers = {}, myName = '', myPhone = '', onSave, onDelete, onSelectCustomer, onClose }) => {
+const getFullHtml = (innerHTML) => {
+  const styleLinks = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+    .map((el) => `<link rel="stylesheet" href="${el.href}">`).join('\n');
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"/>${styleLinks}<style>${PRINT_STYLE}</style></head><body>${innerHTML}</body></html>`;
+};
+
+export const printInto = (w, content) => {
+  w.document.write(getFullHtml(content));
+  w.document.close();
+  w.onload = () => { w.focus(); w.print(); w.close(); };
+  setTimeout(() => { if (!w.closed) { w.focus(); w.print(); w.close(); } }, 800);
+};
+
+// Tờ giấy đề nghị thanh toán (xem trước + in) — dùng chung cho Thanh toán hộ, phiếu HĐNT cũ và phiếu HĐNT mới.
+export const PaymentRequestPaper = ({ docLabel, isFx, requestNo, requestDate, customerId, customerName, sellerName, receiveAccount, bankName,
+  saleName, salePhone, note, voucherRows, fxRows, ctsPhaiThuFor, totalPhaiThu, totalThuKhach, chenhLech, phaiThuKhach, phaiTraKhach,
+  totalTienChuyen, soTienBangChu }) => {
+  const num = (v) => Number(v) || 0;
+  const fxThanhTien = (r) => num(r.tyGia) * num(r.soTe);
+  // HĐNT tính bằng tệ, có số lẻ (166.428,66) → không làm tròn về số nguyên. Thanh toán hộ là VNĐ, giữ như cũ.
+  const money = isFx ? (v) => fmtCny(Number(v || 0)) : fmtNum;
+  return (
+    <div id="dntt-print-zone" className="bg-white border border-gray-200 rounded-xl p-8 mt-6" style={{ fontFamily: "'Times New Roman', serif" }}>
+      <div style={{ textAlign: 'center', marginBottom: 2 }}>
+        <div className="quoc-hieu" style={{ fontSize: '12.5pt', fontWeight: 'bold' }}>CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+        <div className="tieu-ngu" style={{ fontSize: '13pt', fontWeight: 'bold', display: 'inline-block', borderBottom: '1px solid #000', paddingBottom: 1, marginTop: 1 }}>
+          Độc lập - Tự do - Hạnh phúc
+        </div>
+      </div>
+
+      <h2 className="doc-title" style={{ textAlign: 'center', margin: '8px 0 6px', fontSize: '15pt', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+        GIẤY ĐỀ NGHỊ THANH TOÁN
+        {docLabel && (
+          <div style={{ fontSize: '12.5pt', fontWeight: 'bold', letterSpacing: 0, marginTop: 1 }}>
+            ({docLabel.toUpperCase()})
+          </div>
+        )}
+      </h2>
+
+      <table className="no-border"><tbody>
+        <tr className="no-border">
+          <td className="no-border" colSpan={2}>Số đề nghị: <b>{requestNo}</b></td>
+        </tr>
+        <tr className="no-border">
+          <td className="no-border">Ngày đề nghị: <b>{fmtDateVN(requestDate)}</b></td>
+          <td className="no-border">Mã khách hàng: <b>{customerId}</b></td>
+        </tr>
+        <tr className="no-border">
+          <td className="no-border" colSpan={2}>Tên xuất hóa đơn: <b>{customerName}</b></td>
+        </tr>
+        {!isFx && (
+          <tr className="no-border">
+            <td className="no-border" colSpan={2}>Công ty bên bán: <b>{sellerName || '—'}</b></td>
+          </tr>
+        )}
+        {!isFx && (
+          <tr className="no-border">
+            <td className="no-border" colSpan={2}>Số tài khoản nhận tiền: <b>{receiveAccount}{bankName ? ` (${bankName})` : ''}</b></td>
+          </tr>
+        )}
+        <tr className="no-border">
+          <td className="no-border">Tên Sale: <b>{saleName || '—'}</b></td>
+          <td className="no-border">Số điện thoại Sale: <b>{salePhone || '—'}</b></td>
+        </tr>
+      </tbody></table>
+
+      <p style={{ marginTop: 6, marginBottom: 3 }}>Đề nghị thanh toán theo bảng kê sau:</p>
+      <table style={{ marginBottom: 8 }}>
+        <thead>
+          <tr>
+            <th>Diễn giải</th>
+            {isFx && <th style={{ width: 90 }}>Tỉ giá $</th>}
+            {isFx && <th style={{ width: 100 }}>Tiền hàng $</th>}
+            {isFx && <th style={{ width: 110 }}>Tổng tiền Việt</th>}
+            <th style={{ width: 120 }}>{isFx ? 'CTS Phải thu' : 'CTS Phải thu (tiền hàng)'}</th>
+            <th style={{ width: 120 }}>Đã thu khách</th>
+            <th style={{ width: 120 }}>Chênh lệch</th>
+          </tr>
+        </thead>
+        <tbody>
+          {voucherRows.filter(r => r.dienGiai || r.ctsPhaiThu || r.daThuKhach || r.tyGiaRow || r.tienHangRow).map((r, i) => {
+            const ctsPhaiThu = ctsPhaiThuFor(r);
+            return (
+              <tr key={i}>
+                <td>{r.dienGiai}</td>
+                {isFx && <td style={{ textAlign: 'right' }}>{r.tyGiaRow || ''}</td>}
+                {isFx && <td style={{ textAlign: 'right' }}>{r.tienHangRow ? money(r.tienHangRow) : ''}</td>}
+                {isFx && <td style={{ textAlign: 'right' }}>{fmtNum(num(r.tyGiaRow) * num(r.tienHangRow))}</td>}
+                <td style={{ textAlign: 'right' }}>{ctsPhaiThu ? money(ctsPhaiThu) : ''}</td>
+                <td style={{ textAlign: 'right' }}>{r.daThuKhach ? money(r.daThuKhach) : ''}</td>
+                <td style={{ textAlign: 'right' }}>{(num(r.daThuKhach) || ctsPhaiThu) ? money(num(r.daThuKhach) - ctsPhaiThu) : ''}</td>
+              </tr>
+            );
+          })}
+          {/* Gộp phần tổng cộng vào CHUNG bảng chứng từ để khung viền liền mạch, không bị tách rời 2 bảng.
+              Nhãn trải hết các cột bên trái, số tiền nằm ở cột cuối (cột Chênh lệch). */}
+          <tr><td colSpan={isFx ? 6 : 3} style={{ fontWeight: 'bold' }}>I - Tổng cộng số tiền phải thu</td><td style={{ textAlign: 'right', fontWeight: 'bold' }}>{money(totalPhaiThu)}</td></tr>
+          <tr><td colSpan={isFx ? 6 : 3} style={{ fontWeight: 'bold' }}>II - Tổng số tiền thu khách</td><td style={{ textAlign: 'right', fontWeight: 'bold' }}>{money(totalThuKhach)}</td></tr>
+          <tr><td colSpan={isFx ? 6 : 3} style={{ fontWeight: 'bold' }}>III - Chênh lệch</td><td style={{ textAlign: 'right', fontWeight: 'bold' }}>{money(chenhLech)}</td></tr>
+          <tr><td colSpan={isFx ? 6 : 3}>1 - Công ty phải thu khách (I &gt; II)</td><td style={{ textAlign: 'right' }}>{money(phaiThuKhach)}</td></tr>
+          <tr><td colSpan={isFx ? 6 : 3}>2 - Công ty còn phải trả khách (I &lt; II)</td><td style={{ textAlign: 'right' }}>{money(phaiTraKhach)}</td></tr>
+        </tbody>
+      </table>
+
+      <p style={{ fontWeight: 'bold', marginTop: 6, marginBottom: 3 }}>THANH TOÁN NGOẠI TỆ CHO KHÁCH</p>
+      <table style={{ marginBottom: 4 }}>
+        <thead><tr>
+          <th>Nội dung</th>
+          <th style={{ width: 80 }}>Tỷ giá</th>
+          <th style={{ width: 100 }}>Số tệ</th>
+          <th style={{ width: 130 }}>Thành tiền</th>
+        </tr></thead>
+        <tbody>
+          {fxRows.filter(r => r.noiDung || r.tyGia || r.soTe).map((r, i) => (
+            <tr key={i}>
+              <td style={{ whiteSpace: 'pre-line' }}>{r.noiDung}</td>
+              <td style={{ textAlign: 'right' }}>{r.tyGia}</td>
+              <td style={{ textAlign: 'right' }}>{r.soTe ? money(r.soTe) : ''}</td>
+              <td style={{ textAlign: 'right' }}>{fmtNum(fxThanhTien(r))}</td>
+            </tr>
+          ))}
+          {!isFx && (
+            <tr>
+              <td colSpan={3} style={{ textAlign: 'right', fontWeight: 'bold' }}>Tổng tiền chuyển</td>
+              <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtNum(totalTienChuyen)}</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      <p style={{ marginTop: 4 }}>Bằng chữ: <i>{soTienBangChu}</i></p>
+      <p>Ghi chú: {note}</p>
+
+      <table className="no-border" style={{ marginTop: 10 }}><tbody>
+        <tr className="no-border"><td className="no-border" colSpan={4} style={{ textAlign: 'right' }}>Ngày {new Date(requestDate).getDate()} tháng {new Date(requestDate).getMonth() + 1} năm {new Date(requestDate).getFullYear()}</td></tr>
+      </tbody></table>
+      <table className="no-border" style={{ marginTop: 4 }}>
+        <tbody>
+          <tr className="no-border">
+            <td className="no-border" style={{ textAlign: 'center', width: '26%', padding: '2px 6px' }}>
+              <div>Người đề nghị</div>
+              <div style={{ fontStyle: 'italic', marginTop: 2 }}>(Ký, họ tên)</div>
+            </td>
+            <td className="no-border" style={{ textAlign: 'center', width: '26%', padding: '2px 6px' }}>
+              <div>Trưởng phòng</div>
+              <div style={{ fontStyle: 'italic', marginTop: 2 }}>(Ký, họ tên)</div>
+            </td>
+            <td className="no-border" style={{ textAlign: 'center', width: '26%', padding: '2px 6px' }}>
+              <div>Kế toán trưởng</div>
+              <div style={{ fontStyle: 'italic', marginTop: 2 }}>(Ký, họ tên)</div>
+            </td>
+            <td className="no-border" style={{ textAlign: 'center', width: '22%', padding: '2px 6px' }}>
+              <div>Giám Đốc</div>
+              <div style={{ fontStyle: 'italic', marginTop: 2 }}>(Ký, đóng dấu)</div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: initialCustomer, batches: initialBatches, requestNo = null, batchIds = null, docLabel = '', customers = {}, sellers = {}, myName = '', myPhone = '', onSave, onDelete, onSelectCustomer, onClose, onOldSaved }) => {
   const [customerId, setCustomerId] = useState(initialCustomerId || '');
   const [branchIndex, setBranchIndex] = useState(null); // null = đang dùng thông tin Mã gốc, không phải nhánh nào
   const customer = customers[customerId] || initialCustomer;
@@ -326,7 +489,7 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
   const phaiTraKhach = iMinusII < 0 ? iMinusII : 0;
 
   const soTienBangChu = isFx
-    ? numberToWords(Math.abs(chenhLech || totalSoTe), 'tệ')
+    ? cnyToWords(totalSoTe || chenhLech) // số tiền đề nghị thanh toán, không phải số chênh lệch
     : numberToWords(Math.abs(totalTienChuyen || Math.abs(phaiTraKhach) || phaiThuKhach));
 
   // id lô đã có sẵn nhưng dòng chứng từ / dòng ngoại tệ của nó bị bấm ✕ — khi Lưu sẽ xoá phần đó (xoá hẳn lô nếu cả 2 phần đều bỏ)
@@ -371,7 +534,8 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
     const ok = await saveToSystemCore();
     if (w) { if (ok) printInto(w, content); else w.close(); }
     // ĐNTT cũ (Thanh toán hộ): lưu xong về form trống là ĐNTT mới → áp dụng quy trình duyệt
-    if (ok) (isTTH ? startNewTTH() : resetAfterSave());
+    // Phiếu HĐNT cũ khi đã bật quy trình duyệt: lưu xong về form phiếu mới (App lo), không để form cũ trống mà tạo nhầm phiếu cũ
+    if (ok) (isTTH ? startNewTTH() : onOldSaved ? onOldSaved() : resetAfterSave());
   };
 
   // ── Thanh toán hộ: 3 nút In / Lưu / Lưu và gửi duyệt (thay cho "Lưu và In") ──
@@ -445,7 +609,6 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
     setHeader(null); setHistory([]); setClassification(''); setPaymentImages([]); setFlash('');
     savedFilesRef.current = new Set();
     hadBatchesAtOpen.current = false;
-    setDnttId(newUUID());
   };
 
   const resetAfterSave = () => {
@@ -457,6 +620,7 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
     setRemovedV([]);
     setRemovedF([]);
     loadedRef.current = { note: '', date: '', requestId: null };
+    setDnttId(newUUID()); // phiếu kế tiếp phải có mã riêng, nếu không 2 phiếu lưu liên tiếp bị coi là 1
     setRequestNoInput('');
     setVoucherRows([blankVoucherRow()]);
     setFxRows([blankFxRow()]);
@@ -594,19 +758,6 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
     } finally {
       setSaving(false);
     }
-  };
-
-  const getFullHtml = (innerHTML) => {
-    const styleLinks = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
-      .map((el) => `<link rel="stylesheet" href="${el.href}">`).join('\n');
-    return `<!DOCTYPE html><html><head><meta charset="UTF-8"/>${styleLinks}<style>${PRINT_STYLE}</style></head><body>${innerHTML}</body></html>`;
-  };
-
-  const printInto = (w, content) => {
-    w.document.write(getFullHtml(content));
-    w.document.close();
-    w.onload = () => { w.focus(); w.print(); w.close(); };
-    setTimeout(() => { if (!w.closed) { w.focus(); w.print(); w.close(); } }, 800);
   };
 
   const customerOptions = buildCustomerOptions(customers);
@@ -914,143 +1065,9 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
 
       {/* Vùng xem trước / dùng để in */}
       {customerId && (
-      <div id="dntt-print-zone" className="bg-white border border-gray-200 rounded-xl p-8 mt-6" style={{ fontFamily: "'Times New Roman', serif" }}>
-        <div style={{ textAlign: 'center', marginBottom: 2 }}>
-          <div className="quoc-hieu" style={{ fontSize: '12.5pt', fontWeight: 'bold' }}>CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
-          <div className="tieu-ngu" style={{ fontSize: '13pt', fontWeight: 'bold', display: 'inline-block', borderBottom: '1px solid #000', paddingBottom: 1, marginTop: 1 }}>
-            Độc lập - Tự do - Hạnh phúc
-          </div>
-        </div>
-
-        <h2 className="doc-title" style={{ textAlign: 'center', margin: '8px 0 6px', fontSize: '15pt', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-          GIẤY ĐỀ NGHỊ THANH TOÁN
-          {docLabel && (
-            <div style={{ fontSize: '12.5pt', fontWeight: 'bold', letterSpacing: 0, marginTop: 1 }}>
-              ({docLabel.toUpperCase()})
-            </div>
-          )}
-        </h2>
-
-        <table className="no-border"><tbody>
-          <tr className="no-border">
-            <td className="no-border" colSpan={2}>Số đề nghị: <b>{requestNoInput}</b></td>
-          </tr>
-          <tr className="no-border">
-            <td className="no-border">Ngày đề nghị: <b>{fmtDateVN(requestDate)}</b></td>
-            <td className="no-border">Mã khách hàng: <b>{customerId}</b></td>
-          </tr>
-          <tr className="no-border">
-            <td className="no-border" colSpan={2}>Tên xuất hóa đơn: <b>{displayCustomerName}</b></td>
-          </tr>
-          {!isFx && (
-            <tr className="no-border">
-              <td className="no-border" colSpan={2}>Công ty bên bán: <b>{sellers[sellerId]?.companyName || '—'}</b></td>
-            </tr>
-          )}
-          {!isFx && (
-            <tr className="no-border">
-              <td className="no-border" colSpan={2}>Số tài khoản nhận tiền: <b>{receiveAccount}{bankName ? ` (${bankName})` : ''}</b></td>
-            </tr>
-          )}
-          <tr className="no-border">
-            <td className="no-border">Tên Sale: <b>{saleName || '—'}</b></td>
-            <td className="no-border">Số điện thoại Sale: <b>{salePhone || '—'}</b></td>
-          </tr>
-        </tbody></table>
-
-        <p style={{ marginTop: 6, marginBottom: 3 }}>Đề nghị thanh toán theo bảng kê sau:</p>
-        <table style={{ marginBottom: 8 }}>
-          <thead>
-            <tr>
-              <th>Diễn giải</th>
-              {isFx && <th style={{ width: 90 }}>Tỉ giá $</th>}
-              {isFx && <th style={{ width: 100 }}>Tiền hàng $</th>}
-              {isFx && <th style={{ width: 110 }}>Tổng tiền Việt</th>}
-              <th style={{ width: 120 }}>{isFx ? 'CTS Phải thu' : 'CTS Phải thu (tiền hàng)'}</th>
-              <th style={{ width: 120 }}>Đã thu khách</th>
-              <th style={{ width: 120 }}>Chênh lệch</th>
-            </tr>
-          </thead>
-          <tbody>
-            {voucherRows.filter(r => r.dienGiai || r.ctsPhaiThu || r.daThuKhach || r.tyGiaRow || r.tienHangRow).map((r, i) => {
-              const ctsPhaiThu = ctsPhaiThuFor(r);
-              return (
-                <tr key={i}>
-                  <td>{r.dienGiai}</td>
-                  {isFx && <td style={{ textAlign: 'right' }}>{r.tyGiaRow || ''}</td>}
-                  {isFx && <td style={{ textAlign: 'right' }}>{r.tienHangRow ? fmtNum(r.tienHangRow) : ''}</td>}
-                  {isFx && <td style={{ textAlign: 'right' }}>{fmtNum(num(r.tyGiaRow) * num(r.tienHangRow))}</td>}
-                  <td style={{ textAlign: 'right' }}>{ctsPhaiThu ? fmtNum(ctsPhaiThu) : ''}</td>
-                  <td style={{ textAlign: 'right' }}>{r.daThuKhach ? fmtNum(r.daThuKhach) : ''}</td>
-                  <td style={{ textAlign: 'right' }}>{(num(r.daThuKhach) || ctsPhaiThu) ? fmtNum(num(r.daThuKhach) - ctsPhaiThu) : ''}</td>
-                </tr>
-              );
-            })}
-            {/* Gộp phần tổng cộng vào CHUNG bảng chứng từ để khung viền liền mạch, không bị tách rời 2 bảng.
-                Nhãn trải hết các cột bên trái, số tiền nằm ở cột cuối (cột Chênh lệch). */}
-            <tr><td colSpan={isFx ? 6 : 3} style={{ fontWeight: 'bold' }}>I - Tổng cộng số tiền phải thu</td><td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtNum(totalPhaiThu)}</td></tr>
-            <tr><td colSpan={isFx ? 6 : 3} style={{ fontWeight: 'bold' }}>II - Tổng số tiền thu khách</td><td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtNum(totalThuKhach)}</td></tr>
-            <tr><td colSpan={isFx ? 6 : 3} style={{ fontWeight: 'bold' }}>III - Chênh lệch</td><td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtNum(chenhLech)}</td></tr>
-            <tr><td colSpan={isFx ? 6 : 3}>1 - Công ty phải thu khách (I &gt; II)</td><td style={{ textAlign: 'right' }}>{fmtNum(phaiThuKhach)}</td></tr>
-            <tr><td colSpan={isFx ? 6 : 3}>2 - Công ty còn phải trả khách (I &lt; II)</td><td style={{ textAlign: 'right' }}>{fmtNum(phaiTraKhach)}</td></tr>
-          </tbody>
-        </table>
-
-        <p style={{ fontWeight: 'bold', marginTop: 6, marginBottom: 3 }}>THANH TOÁN NGOẠI TỆ CHO KHÁCH</p>
-        <table style={{ marginBottom: 4 }}>
-          <thead><tr>
-            <th>Nội dung</th>
-            <th style={{ width: 80 }}>Tỷ giá</th>
-            <th style={{ width: 100 }}>Số tệ</th>
-            <th style={{ width: 130 }}>Thành tiền</th>
-          </tr></thead>
-          <tbody>
-            {fxRows.filter(r => r.noiDung || r.tyGia || r.soTe).map((r, i) => (
-              <tr key={i}>
-                <td style={{ whiteSpace: 'pre-line' }}>{r.noiDung}</td>
-                <td style={{ textAlign: 'right' }}>{r.tyGia}</td>
-                <td style={{ textAlign: 'right' }}>{r.soTe ? fmtNum(r.soTe) : ''}</td>
-                <td style={{ textAlign: 'right' }}>{fmtNum(fxThanhTien(r))}</td>
-              </tr>
-            ))}
-            {!isFx && (
-              <tr>
-                <td colSpan={3} style={{ textAlign: 'right', fontWeight: 'bold' }}>Tổng tiền chuyển</td>
-                <td style={{ textAlign: 'right', fontWeight: 'bold' }}>{fmtNum(totalTienChuyen)}</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-
-        <p style={{ marginTop: 4 }}>Bằng chữ: <i>{soTienBangChu}</i></p>
-        <p>Ghi chú: {note}</p>
-
-        <table className="no-border" style={{ marginTop: 10 }}><tbody>
-          <tr className="no-border"><td className="no-border" colSpan={4} style={{ textAlign: 'right' }}>Ngày {new Date(requestDate).getDate()} tháng {new Date(requestDate).getMonth() + 1} năm {new Date(requestDate).getFullYear()}</td></tr>
-        </tbody></table>
-        <table className="no-border" style={{ marginTop: 4 }}>
-          <tbody>
-            <tr className="no-border">
-              <td className="no-border" style={{ textAlign: 'center', width: '26%', padding: '2px 6px' }}>
-                <div>Người đề nghị</div>
-                <div style={{ fontStyle: 'italic', marginTop: 2 }}>(Ký, họ tên)</div>
-              </td>
-              <td className="no-border" style={{ textAlign: 'center', width: '26%', padding: '2px 6px' }}>
-                <div>Trưởng phòng</div>
-                <div style={{ fontStyle: 'italic', marginTop: 2 }}>(Ký, họ tên)</div>
-              </td>
-              <td className="no-border" style={{ textAlign: 'center', width: '26%', padding: '2px 6px' }}>
-                <div>Kế toán trưởng</div>
-                <div style={{ fontStyle: 'italic', marginTop: 2 }}>(Ký, họ tên)</div>
-              </td>
-              <td className="no-border" style={{ textAlign: 'center', width: '22%', padding: '2px 6px' }}>
-                <div>Giám Đốc</div>
-                <div style={{ fontStyle: 'italic', marginTop: 2 }}>(Ký, đóng dấu)</div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+        <PaymentRequestPaper {...{ docLabel, isFx, requestNo: requestNoInput, requestDate, customerId, customerName: displayCustomerName,
+          sellerName: sellers[sellerId]?.companyName, receiveAccount, bankName, saleName, salePhone, note, voucherRows, fxRows, ctsPhaiThuFor,
+          totalPhaiThu, totalThuKhach, chenhLech, phaiThuKhach, phaiTraKhach, totalTienChuyen, soTienBangChu }} />
       )}
 
       {/* Lịch sử duyệt (không in) — mỗi Note giữ nguyên như lúc thao tác */}

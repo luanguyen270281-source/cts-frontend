@@ -48,6 +48,8 @@ const ResetPasswordPage = lazyNamed(() => import('./pages/ResetPasswordPage'), '
 const AdminUsersPage = lazyNamed(() => import('./pages/AdminUsersPage'), 'AdminUsersPage');
 const SaleHandoverPage = lazyNamed(() => import('./pages/SaleHandoverPage'), 'SaleHandoverPage');
 const DnttApprovalPage = lazyNamed(() => import('./pages/DnttApprovalPage'), 'DnttApprovalPage');
+const HdntApprovalPage = lazyNamed(() => import('./pages/HdntApprovalPage'), 'HdntApprovalPage');
+const HdntRequestPage = lazyNamed(() => import('./pages/HdntRequestPage'), 'HdntRequestPage');
 const DnttApprovalSettings = lazyNamed(() => import('./pages/DnttApprovalSettings'), 'DnttApprovalSettings');
 const CompleteProfilePage = lazyNamed(() => import('./pages/CompleteProfilePage'), 'CompleteProfilePage');
 
@@ -89,21 +91,25 @@ const REFERENCED_AS = {
 // Địa chỉ dạng "?trang=hdnt" (Dashboard thì để trống). KHÔNG dùng "#/..." vì phần "#" của địa chỉ đang được
 // Supabase dùng để gửi mã đăng nhập trong link "đặt lại mật khẩu".
 // Riêng giấy ĐNTT mở từ màn Duyệt ĐNTT giữ kiểu link cũ "?dntt=<id ĐNTT>" (mở tab mới → vào thẳng giấy đó).
+// Phiếu HĐNT theo quy trình duyệt mới tương tự: "?hdnt=<id phiếu>".
 const readPageFromUrl = () => {
   try {
     const q = new URLSearchParams(window.location.search);
     const dnttId = q.get('dntt');
     if (dnttId) return { page: 'payment_request', dnttId };
+    const hdntId = q.get('hdnt');
+    if (hdntId) return { page: 'fx_contract_payment_request', dnttId: null, hdntId };
     let page = q.get('trang') || 'dashboard';
     // Form Sửa cần dữ liệu của hợp đồng đang sửa (chỉ nằm trong bộ nhớ, F5 là mất) → mở lại danh sách loại đó
     if (page.startsWith('edit-')) page = page.slice('edit-'.length);
     return { page, dnttId: null };
   } catch { return { page: 'dashboard', dnttId: null }; }
 };
-const buildUrlForPage = (page, dnttId) => {
+const buildUrlForPage = (page, dnttId, hdntId) => {
   const q = new URLSearchParams(window.location.search);
-  q.delete('trang'); q.delete('dntt');
+  q.delete('trang'); q.delete('dntt'); q.delete('hdnt');
   if (page === 'payment_request' && dnttId) q.set('dntt', dnttId);
+  else if (page === 'fx_contract_payment_request' && hdntId) q.set('hdnt', hdntId);
   else if (page !== 'dashboard') q.set('trang', page);
   const s = q.toString();
   return window.location.pathname + (s ? '?' + s : '') + window.location.hash;
@@ -135,12 +141,16 @@ export default function App() {
   // Mở ĐNTT từ màn Duyệt ĐNTT: chỉ biết id ĐNTT (request_id) → tìm các lô sau khi dữ liệu dòng tiền tải xong
   const [paymentRequestDnttId, setPaymentRequestDnttId] = useState(initialDnttId);
   const [paymentRequestReturnPage, setPaymentRequestReturnPage] = useState(initialDnttId ? 'dntt_approval' : 'cash_flow');
+  // Phiếu HĐNT theo quy trình duyệt mới đang mở (null = phiếu mới / phiếu cũ). formKey tăng = mở form khác (form tự tải dữ liệu lúc mở).
+  const [fxHdnt, setFxHdnt] = useState({ id: initialRoute.hdntId || null, formKey: 0, returnPage: initialRoute.hdntId ? 'hdnt_approval' : 'fx_contract' });
+  const [hdntAccess, setHdntAccess] = useState(null);     // { create, view } — null = chưa tải xong
+  const [hdntStatuses, setHdntStatuses] = useState(null); // { [id phiếu mới]: trạng thái hợp đồng } — null = chưa tải xong
   // true = trang vừa được mở THEO địa chỉ (lúc tải trang / F5, hoặc bấm Back/Forward) chứ không phải người dùng bấm
   const pageFromUrl = useRef(true);
   const [urlNavTick, setUrlNavTick] = useState(0); // tăng mỗi lần Back/Forward để effect dưới luôn chạy lại
   // Đổi trang → ghi lên địa chỉ web (xem readPageFromUrl ở trên). Rời giấy ĐNTT thì "?dntt=" cũng tự bỏ đi.
   useEffect(() => {
-    const url = buildUrlForPage(page, paymentRequestDnttId);
+    const url = buildUrlForPage(page, paymentRequestDnttId, fxHdnt.id);
     const current = window.location.pathname + window.location.search + window.location.hash;
     if (url !== current) {
       // Mở theo địa chỉ (vd. F5 ở "?trang=edit-hdnt" → hiện danh sách "hdnt"): chỉ sửa lại địa chỉ cho khớp,
@@ -148,11 +158,13 @@ export default function App() {
       // danh sách (để Back không phải đi qua form cũ). Người dùng bấm sang trang khác → thêm 1 bước vào lịch sử.
       const prevRaw = new URLSearchParams(window.location.search).get('trang') || '';
       const formBackToList = /^(edit|create)-/.test(prevRaw) && prevRaw.replace(/^(edit|create)-/, '') === page;
-      if (pageFromUrl.current || formBackToList) window.history.replaceState(null, '', url);
+      // Phiếu HĐNT mới vừa Lưu lần đầu: địa chỉ đổi sang "?hdnt=<id>" tại chỗ (F5 vẫn ở đúng phiếu), không thêm bước Back
+      const hdntFirstSave = page === 'fx_contract_payment_request' && prevRaw === page && !!fxHdnt.id;
+      if (pageFromUrl.current || formBackToList || hdntFirstSave) window.history.replaceState(null, '', url);
       else window.history.pushState(null, '', url);
     }
     pageFromUrl.current = false;
-  }, [page, paymentRequestDnttId, urlNavTick]);
+  }, [page, paymentRequestDnttId, fxHdnt.id, urlNavTick]);
   // Bấm Back / Forward của trình duyệt → mở lại trang theo địa chỉ
   useEffect(() => {
     const onPopState = () => {
@@ -164,6 +176,7 @@ export default function App() {
         setPaymentRequestReturnPage('dntt_approval');
       }
       setPaymentRequestDnttId(r.dnttId);
+      setFxHdnt(h => ({ ...h, id: r.hdntId || null, formKey: h.formKey + 1 }));
       setPage(r.page);
       setUrlNavTick(t => t + 1);
     };
@@ -346,8 +359,35 @@ export default function App() {
 
   // Hợp đồng ngoại thương — dữ liệu HOÀN TOÀN riêng, không liên quan gì tới Theo dõi dòng tiền/Tổng hợp công nợ
   const FX_CONTRACT_PAGES = ['fx_contract', 'fx_contract_payment_request', 'fx_daily_payment_requests'];
+  // Quyền dùng quy trình duyệt HĐNT (chưa chạy SQL / chưa bật công tắc → tắt hết, web y như cũ)
   useEffect(() => {
-    if (!session || fxContractLoaded || !FX_CONTRACT_PAGES.includes(page)) return;
+    if (!userId) { setHdntAccess(null); return; }
+    api.hdntAccess().then(setHdntAccess);
+  }, [userId]);
+  // Trạng thái hợp đồng cho các màn theo dõi — tải lại mỗi lần vào trang (Kế toán có thể vừa duyệt)
+  useEffect(() => {
+    if (!session || !['fx_contract', 'fx_daily_payment_requests'].includes(page)) return;
+    api.hdntStatuses().then(setHdntStatuses).catch(e => { console.error('Không tải được trạng thái duyệt HĐNT:', e.message); setHdntStatuses(s => s || {}); });
+  }, [session, page]);
+  // Form phiếu mới tự tải đúng phiếu của nó → không cần cả bảng
+  const hdntFormOnly = page === 'fx_contract_payment_request' && !fxPaymentRequestBatchIds && (!!fxHdnt.id || !hdntAccess || hdntAccess.create);
+  // Bấm số đề nghị ở các màn theo dõi: phiếu theo quy trình mới → form mới, phiếu cũ → form cũ
+  const openFxPaymentRequest = async (customerId, reqNo, batchIds) => {
+    const requestId = fxContractBatches.find(b => (batchIds || []).includes(b.id) && b.request_id)?.request_id;
+    const statuses = hdntStatuses || await api.hdntStatuses().catch(() => ({}));
+    const isNew = !!requestId && requestId in statuses;
+    setFxHdnt(h => ({ id: isNew ? requestId : null, formKey: h.formKey + 1, returnPage: page }));
+    setFxPaymentRequestCustomerId(isNew ? '' : customerId);
+    setFxPaymentRequestReqNo(isNew ? null : reqNo ?? null);
+    setFxPaymentRequestBatchIds(isNew ? null : batchIds || null);
+    setPage('fx_contract_payment_request');
+  };
+  const openNewFxRequest = () => {
+    setFxHdnt(h => ({ id: null, formKey: h.formKey + 1, returnPage: 'fx_contract' }));
+    setFxPaymentRequestCustomerId(''); setFxPaymentRequestReqNo(null); setFxPaymentRequestBatchIds(null);
+  };
+  useEffect(() => {
+    if (!session || fxContractLoaded || !FX_CONTRACT_PAGES.includes(page) || hdntFormOnly) return;
     (async () => {
       try {
         const rows = await api.listFxContractBatches();
@@ -357,7 +397,7 @@ export default function App() {
         console.error('Không tải được dữ liệu hợp đồng ngoại thương:', e.message);
       }
     })();
-  }, [session, page, fxContractLoaded]);
+  }, [session, page, fxContractLoaded, hdntFormOnly]);
 
   // Sales Contract — dữ liệu HOÀN TOÀN riêng, không liên quan gì tới các phân hệ khác
   useEffect(() => {
@@ -796,21 +836,34 @@ export default function App() {
       case 'dntt_approval': return <DnttApprovalPage profile={profile} isAdmin={isAdmin} isHR={isHR} customers={customers} sellers={sellers} />;
       // Hợp đồng ngoại thương — HOÀN TOÀN độc lập với "Tổng hợp công nợ" / "Theo dõi dòng tiền" (Thanh toán hộ) ở trên,
       // dùng lại y hệt 2 màn CashFlowSummary + PaymentRequestPrint nhưng trỏ vào bảng dữ liệu riêng (fxContractBatches).
-      case 'fx_contract': return <FxContractSummary batches={fxContractBatches} customers={customers} sellers={sellers} isAdmin={isAdmin} onSave={saveFxContractBatch} onDelete={deleteFxContractBatchRow}
-          onOpenPaymentRequest={(customerId, reqNo, batchIds) => { setFxPaymentRequestCustomerId(customerId); setFxPaymentRequestReqNo(reqNo ?? null); setFxPaymentRequestBatchIds(batchIds || null); setPage('fx_contract_payment_request'); }} />;
-      case 'fx_contract_payment_request': return <PaymentRequestPrint
+      case 'fx_contract': return <FxContractSummary requestStatuses={hdntStatuses || {}} showHdntStatus={!!hdntAccess?.view} batches={fxContractBatches} customers={customers} sellers={sellers} isAdmin={isAdmin} onSave={saveFxContractBatch} onDelete={deleteFxContractBatchRow}
+          onOpenPaymentRequest={openFxPaymentRequest} />;
+      case 'hdnt_approval': return <HdntApprovalPage profile={profile} isAdmin={isAdmin} isHR={isHR} />;
+      case 'fx_contract_payment_request':
+        if (!fxPaymentRequestBatchIds) {
+          if (!fxHdnt.id && !hdntAccess) return <PageLoadingFallback />;
+          if (fxHdnt.id || hdntAccess.create) return <HdntRequestPage key={fxHdnt.formKey} requestId={fxHdnt.id}
+            customers={customers} myName={profile?.full_name || ''} myPhone={profile?.phone || ''}
+            onSaved={(r) => {
+              setFxHdnt(h => ({ ...h, id: r.status ? r.id : null }));
+              setFxContractLoaded(false); // các màn theo dõi tải lại lô khi mở ra
+            }}
+            onNew={hdntAccess?.create ? openNewFxRequest : undefined} onClose={() => setPage(fxHdnt.returnPage)} />;
+        }
+        return <PaymentRequestPrint
           customerId={fxPaymentRequestCustomerId} customer={customers[fxPaymentRequestCustomerId]}
           requestNo={fxPaymentRequestReqNo} batchIds={fxPaymentRequestBatchIds} docLabel="Hợp Đồng Ngoại Thương"
           batches={fxContractBatches} customers={customers} sellers={sellers}
           myName={profile?.full_name || ''} myPhone={profile?.phone || ''}
           onSave={saveFxContractBatch} onDelete={deleteFxContractBatchRow} onSelectCustomer={setFxPaymentRequestCustomerId}
+          onOldSaved={hdntAccess?.create ? openNewFxRequest : undefined}
           onClose={() => setPage('fx_contract')} />;
       case 'fx_daily_payment_requests': return <CashFlowPage
-          isFxContract
+          isFxContract requestStatuses={hdntStatuses || {}} showHdntStatus={!!hdntAccess?.view}
           batches={fxContractBatches} customers={customers} sellers={sellers} isAdmin={isAdmin} saleProfiles={saleProfiles}
           onSave={saveFxContractBatch} onDelete={deleteFxContractBatchRow}
           initialCustomerFilter="" onBack={() => setPage('fx_contract')}
-          onOpenPaymentRequest={(customerId, reqNo, batchIds) => { setFxPaymentRequestCustomerId(customerId); setFxPaymentRequestReqNo(reqNo ?? null); setFxPaymentRequestBatchIds(batchIds || null); setPage('fx_contract_payment_request'); }} />;
+          onOpenPaymentRequest={openFxPaymentRequest} />;
       case 'cny_fund': return <CnyFundPage
           transactions={cnyFundTransactions} batches={cashFlowBatches} customers={customers} sellers={sellers}
           onSave={saveCnyFundTransaction} onDelete={deleteCnyFundTransactionRow} />;
@@ -883,9 +936,9 @@ export default function App() {
       >
         <Sidebar page={page} setPage={(p) => {
           if (p === 'payment_request') { setPaymentRequestCustomerId(''); setPaymentRequestReqNo(null); setPaymentRequestBatchIds(null); setPaymentRequestDnttId(null); setPaymentRequestReturnPage('cash_flow'); }
-          if (p === 'fx_contract_payment_request') { setFxPaymentRequestCustomerId(''); setFxPaymentRequestReqNo(null); setFxPaymentRequestBatchIds(null); }
+          if (p === 'fx_contract_payment_request') openNewFxRequest();
           setPage(p);
-        }} counts={counts} onLogout={handleLogout} isAdmin={isAdmin} isHR={isHR} canManageUsers={canManageUsers} />
+        }} counts={counts} onLogout={handleLogout} isAdmin={isAdmin} isHR={isHR} canManageUsers={canManageUsers} canViewHdntApproval={!!hdntAccess?.view && !isHR} />
       </ErrorBoundary>
       {/* Trang "Hàng hóa theo hóa đơn" có tiêu đề bảng dính mép trên cửa sổ (sticky top-0) khi cuộn —
           overflow-auto ở <main> biến nó thành khung cuộn riêng (mà không bao giờ cuộn dọc vì cửa sổ

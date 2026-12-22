@@ -21,7 +21,7 @@ const MultiUserSelect = ({ label, value, onChange, users }) => {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, []);
-  const names = value.map(id => users.find(u => u.id === id)?.name || '(tài khoản không còn là Admin)');
+  const names = value.map(id => users.find(u => u.id === id)?.name || '(tài khoản không còn dùng được)');
   const shown = users.filter(u => u.name.toLowerCase().includes(q.trim().toLowerCase()));
   const toggle = (id) => onChange(value.includes(id) ? value.filter(x => x !== id) : [...value, id]);
   return (
@@ -39,7 +39,7 @@ const MultiUserSelect = ({ label, value, onChange, users }) => {
               className="w-full border border-gray-200 rounded-lg px-2.5 py-1.5 text-sm" />
           </div>
           <div className="max-h-64 overflow-y-auto">
-            {shown.length === 0 && <div className="px-3 py-3 text-sm text-gray-400 text-center">Không có Admin phù hợp</div>}
+            {shown.length === 0 && <div className="px-3 py-3 text-sm text-gray-400 text-center">Không có ai phù hợp</div>}
             {shown.map(u => (
               <label key={u.id} className="flex items-center gap-2 px-3 py-2 text-sm hover:bg-blue-50 cursor-pointer">
                 <input type="checkbox" checked={value.includes(u.id)} onChange={() => toggle(u.id)} />
@@ -49,6 +49,55 @@ const MultiUserSelect = ({ label, value, onChange, users }) => {
           </div>
         </div>
       )}
+    </div>
+  );
+};
+
+// Công tắc bật dần quy trình duyệt HĐNT: tắt = chỉ người thử thấy, bật = mọi người dùng cho phiếu tạo mới.
+const HdntRollout = ({ people }) => {
+  const [saved, setSaved] = useState(null);
+  const [testers, setTesters] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => {
+    api.getHdntRollout().then(v => { setSaved(v); setTesters(v.testers); }).catch(e => setMsg('Không tải được: ' + e.message));
+  }, []);
+  const save = async (patch, done) => {
+    setBusy(true); setMsg('');
+    const next = { ...saved, ...patch };
+    next.started = next.started || next.enabled;
+    try { await api.saveHdntRollout(next); setSaved(next); setMsg(`✅ ${done} Mọi người tải lại trang (F5) để áp dụng.`); }
+    catch (e) { setMsg('❌ Không lưu được: ' + e.message); }
+    setBusy(false);
+  };
+  const toggle = () => {
+    const ask = saved.enabled
+      ? 'TẮT quy trình duyệt HĐNT?\n\nPhiếu tạo từ lúc này quay về kiểu cũ (Lưu và In, không duyệt). Các phiếu đang duyệt dở vẫn duyệt tiếp được.'
+      : 'BẬT quy trình duyệt HĐNT cho TẤT CẢ mọi người?\n\nMọi phiếu HĐNT tạo từ lúc này phải gửi duyệt từng lệnh. Phiếu cũ giữ nguyên như trước.';
+    if (window.confirm(ask)) save({ enabled: !saved.enabled }, saved.enabled ? 'Đã tắt.' : 'Đã bật.');
+  };
+  if (!saved) return <div className="mt-6 pt-5 border-t border-gray-200 text-sm text-gray-400">{msg || 'Đang tải...'}</div>;
+  const testersDirty = JSON.stringify(testers) !== JSON.stringify(saved.testers);
+  return (
+    <div className="mt-6 pt-5 border-t border-gray-200" data-testid="hdnt-rollout">
+      <h3 className="font-bold text-gray-800 mb-1">🏦 Áp dụng cho Hợp đồng ngoại thương</h3>
+      <p className="text-xs text-gray-500 mb-3">
+        HĐNT dùng chung người duyệt 3 cấp ở trên, nhưng duyệt theo <b>từng lệnh thanh toán</b>. Chỉ phiếu tạo sau khi bật mới phải duyệt.
+        Khi đang tắt, chỉ những người trong danh sách dùng thử thấy và dùng được phần này.
+      </p>
+      <div className="flex items-center gap-3 mb-4 text-sm">
+        <span>Trạng thái: {saved.enabled ? <b className="text-emerald-700">Đang bật cho tất cả</b> : <b className="text-gray-600">Đang tắt{saved.testers.length ? ` (dùng thử ${saved.testers.length} người)` : ''}</b>}</span>
+        <button onClick={toggle} disabled={busy} className={`px-4 py-2 rounded-lg text-sm text-white disabled:opacity-50 ${saved.enabled ? 'bg-gray-500 hover:bg-gray-600' : 'bg-emerald-600 hover:bg-emerald-700'}`}>
+          {saved.enabled ? 'Tắt' : 'Bật cho tất cả'}</button>
+      </div>
+      {!saved.enabled && (
+        <div className="flex items-end gap-3 max-w-2xl">
+          <div className="flex-1"><MultiUserSelect label="Người dùng thử" users={people} value={testers} onChange={setTesters} /></div>
+          <button onClick={() => save({ testers }, 'Đã lưu danh sách dùng thử.')} disabled={!testersDirty || busy}
+            className="px-4 py-2 rounded-lg text-sm bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50">Lưu người dùng thử</button>
+        </div>
+      )}
+      {msg && <div className="mt-2 text-sm text-gray-700">{msg}</div>}
     </div>
   );
 };
@@ -162,6 +211,7 @@ const DnttImageCleanup = () => {
 
 export const DnttApprovalSettings = () => {
   const [admins, setAdmins] = useState([]);
+  const [people, setPeople] = useState([]); // mọi tài khoản đã duyệt — chọn người dùng thử HĐNT
   const [saved, setSaved] = useState({ kt1: [], kt2: [], kt3: [] });
   const [draft, setDraft] = useState({ kt1: [], kt2: [], kt3: [] });
   const [loading, setLoading] = useState(true);
@@ -175,6 +225,8 @@ export const DnttApprovalSettings = () => {
         setAdmins(profiles.filter(p => p.role === 'admin')
           .map(p => ({ id: p.id, name: p.full_name || p.email || p.id }))
           .sort((a, b) => a.name.localeCompare(b.name, 'vi')));
+        setPeople(profiles.filter(p => p.approved || p.role === 'admin')
+          .map(p => ({ id: p.id, name: p.full_name || p.email || p.id })).sort((a, b) => a.name.localeCompare(b.name, 'vi')));
         setSaved(flow); setDraft(flow);
       } catch (e) { setMsg('Không tải được cấu hình: ' + e.message); }
       setLoading(false);
@@ -191,7 +243,7 @@ export const DnttApprovalSettings = () => {
 
   return (
     <div className="bg-white border border-gray-200 rounded-xl p-6">
-      <h2 className="text-lg font-bold text-gray-800 mb-1">✅ Quy trình duyệt ĐNTT (Thanh toán hộ)</h2>
+      <h2 className="text-lg font-bold text-gray-800 mb-1">✅ Quy trình duyệt ĐNTT + Hợp đồng ngoại thương</h2>
       <p className="text-xs text-gray-500 mb-4">
         ĐNTT đi lần lượt: Sale gửi duyệt → {LEVEL_NAMES[1]} → {LEVEL_NAMES[2]} → {LEVEL_NAMES[3]} → {LEVEL_NAMES[3]} ghi nhận thanh toán. Mỗi cấp có thể từ chối (bắt buộc Note).
         Chỉ người được chọn ở cấp nào mới phản hồi được cấp đó; một người có thể ở nhiều cấp. Để trống một cấp thì ĐNTT sẽ dừng ở cấp đó (không tự bỏ qua).
@@ -233,6 +285,7 @@ export const DnttApprovalSettings = () => {
           </div>
         </>
       )}
+      <HdntRollout people={people} />
       <DnttImageCleanup />
     </div>
   );

@@ -12,6 +12,7 @@ const TABLE = 'app_storage';
 // vat_invoice_image trên bảng contracts giờ chỉ chứa { path, mediaType }, ảnh thật nằm ở bucket này).
 const VAT_INVOICE_BUCKET = 'vat-invoices';
 const DNTT_BUCKET = 'dntt-files'; // ảnh thanh toán + ảnh QR của ĐNTT Thanh toán hộ
+export const HDNT_BUCKET = 'hdnt-files'; // ảnh của phiếu HĐNT mới — kho riêng, không dính phần dọn ảnh Thanh toán hộ
 const dnttImageCache = new Map(); // đường dẫn ảnh ĐNTT → Promise<địa chỉ blob:> (xem dnttImageUrl)
 // Giới hạn giống hệt cài đặt của bucket 'dntt-files' (file SQL 2026-12-17-duyet-dntt.sql, mục 14)
 const DNTT_MAX_BYTES = 2 * 1024 * 1024;
@@ -774,7 +775,7 @@ export const api = {
 
   // Ảnh thanh toán / ảnh QR: bucket riêng 'dntt-files', đường dẫn "<id ĐNTT>/<pay|qr>/<uuid>.<đuôi>".
   // Nén mạnh hơn ảnh hóa đơn (DNTT_IMAGE), đổi ảnh định dạng khác sang JPEG. Trả về { path, mediaType, name }.
-  async uploadDnttFile(requestId, kind, file) {
+  async uploadDnttFile(requestId, kind, file, bucket = DNTT_BUCKET) {
     const { blob, mediaType } = await compressInvoiceImage(file, file.type, DNTT_IMAGE);
     const label = file.name ? `"${file.name}"` : 'Ảnh';
     if (!DNTT_TYPES.includes(mediaType)) {
@@ -784,7 +785,7 @@ export const api = {
       throw new Error(`${label} quá lớn (${(blob.size / 1024 / 1024).toFixed(1)} MB, tối đa 2 MB). Hãy chụp màn hình ảnh đó rồi chọn lại.`);
     }
     const path = `${requestId}/${kind}/${crypto.randomUUID()}.${mediaTypeToExt(mediaType)}`;
-    const { error } = await supabase.storage.from(DNTT_BUCKET).upload(path, blob, { contentType: mediaType });
+    const { error } = await supabase.storage.from(bucket).upload(path, blob, { contentType: mediaType });
     if (error) throw new Error('Lỗi tải ảnh lên: ' + error.message);
     dnttImageCache.set(path, Promise.resolve(URL.createObjectURL(blob))); // xem ngay ảnh vừa chọn, không tải lại từ kho
     return { path, mediaType, name: file.name || '' };
@@ -797,23 +798,23 @@ export const api = {
   },
   // Xem ảnh ngay trên trang ĐNTT: tải ảnh 1 lần, nhớ lại trong phiên (mở lại / phóng to không tải thêm — tiết kiệm Egress).
   // Trả về địa chỉ ảnh trong bộ nhớ trình duyệt (blob:...). Tải lỗi thì không nhớ, lần sau thử lại.
-  dnttImageUrl(path) {
+  dnttImageUrl(path, bucket = DNTT_BUCKET) {
     if (!dnttImageCache.has(path)) {
-      const p = api.downloadDnttFile(path).then(b => URL.createObjectURL(b));
+      const p = api.downloadDnttFile(path, bucket).then(b => URL.createObjectURL(b));
       p.catch(() => dnttImageCache.delete(path));
       dnttImageCache.set(path, p);
     }
     return dnttImageCache.get(path);
   },
-  async downloadDnttFile(path) {
-    const { data, error } = await supabase.storage.from(DNTT_BUCKET).download(path);
+  async downloadDnttFile(path, bucket = DNTT_BUCKET) {
+    const { data, error } = await supabase.storage.from(bucket).download(path);
     if (error) throw new Error(error.message);
     return data; // Blob
   },
   // Xoá file không còn dùng — lỗi chỉ ghi log, không chặn việc lưu (file sót lại do lỗi: scripts/cleanup-dntt-orphans.mjs dọn)
-  async removeDnttFiles(paths) {
+  async removeDnttFiles(paths, bucket = DNTT_BUCKET) {
     if (!paths?.length) return;
-    const { error } = await supabase.storage.from(DNTT_BUCKET).remove(paths);
+    const { error } = await supabase.storage.from(bucket).remove(paths);
     if (error) console.error('Không xoá được ảnh ĐNTT cũ:', error.message);
   },
 
@@ -855,6 +856,35 @@ export const api = {
     const { error } = await supabase.from('fx_contract_batches').delete().eq('id', id);
     if (error) throw new Error(error.message);
   },
+
+  // --- Duyệt HĐNT (supabase/sql/2026-12-22b-duyet-hdnt.sql): duyệt theo từng lệnh, mọi thay đổi đi qua hàm hdnt_* ---
+  async hdntRpc(fn, args) {
+    const { data, error } = await supabase.rpc(fn, args);
+    if (error) throw new Error(error.message);
+    return data;
+  },
+  // { create: được tạo phiếu theo quy trình mới, view: thấy màn Duyệt HĐNT }. Chưa chạy SQL / chưa bật → tắt hết.
+  async hdntAccess() {
+    try { return (await api.hdntRpc('hdnt_access')) || { create: false, view: false }; }
+    catch (e) { console.error('Duyệt HĐNT chưa dùng được:', e.message); return { create: false, view: false }; }
+  },
+  hdntGet: (id) => api.hdntRpc('hdnt_get', { p_id: id }), // null = phiếu cũ / không có
+  hdntSave: (id, data) => api.hdntRpc('hdnt_save', { p_id: id, p_data: data }),
+  hdntSubmitLine: (lineId) => api.hdntRpc('hdnt_submit_line', { p_line_id: lineId }),
+  hdntDeleteRequest: (id) => api.hdntRpc('hdnt_delete_request', { p_id: id }),
+  hdntRespond: (ids, level, decision, notes) => api.hdntRpc('hdnt_respond', { p_ids: ids, p_level: level, p_decision: decision, p_notes: notes || {} }),
+  hdntMarkPaid: (lineId, paidDate) => api.hdntRpc('hdnt_mark_paid', { p_line_id: lineId, p_paid_date: paidDate }),
+  hdntSetDebts: (lineId, v) => api.hdntRpc('hdnt_set_debts', { p_line_id: lineId, p_debt_total: v.debt_total, p_debt_overdue: v.debt_overdue,
+    p_tax_debt_luz: v.tax_debt_luz, p_tax_debt_cts: v.tax_debt_cts }),
+  hdntApprovalList: () => api.hdntRpc('hdnt_approval_list'),
+  hdntStatuses: () => api.hdntRpc('hdnt_statuses'), // { [id phiếu mới]: trạng thái hợp đồng }
+  hdntExportLines: (ids) => api.hdntRpc('hdnt_export_lines', { p_ids: ids }),
+  // Công tắc bật dần (Cài đặt → Quy trình duyệt, chỉ Admin ghi được)
+  async getHdntRollout() {
+    const v = await api.get('hdnt_approval_rollout');
+    return { enabled: !!v?.enabled, started: !!v?.started, testers: v?.testers || [] };
+  },
+  saveHdntRollout: (v) => api.set('hdnt_approval_rollout', { enabled: !!v.enabled, started: !!(v.started || v.enabled), testers: v.testers || [] }),
 
   // --- Sales Contract: hợp đồng ngoại thương tiếng Anh (Seller nhà máy TQ tự do nhập / Buyer = khách hàng),
   // bảng RIÊNG hoàn toàn, độc lập với contracts (HĐNT/ĐĐH/BBBG) và cash_flow_batches/fx_contract_batches. ---

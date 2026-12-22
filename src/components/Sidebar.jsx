@@ -31,7 +31,7 @@ const NavBtn = ({ item, page, setPage, indent, onBright }) => {
   );
 };
 
-export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, isHR, canManageUsers }) => {
+export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, isHR, canManageUsers, canViewHdntApproval }) => {
   const top = [
     { id: 'dashboard', icon: '📊', label: 'Dashboard' },
     ...(isAdmin ? [{ id: 'settings', icon: '⚙️', label: 'Cài đặt' }] : []),
@@ -57,6 +57,8 @@ export const Sidebar = ({ page, setPage, counts, onLogout, isAdmin, isHR, canMan
       items: [
         { id: 'fx_contract', icon: '🏦', label: 'Theo dõi tiền HĐNT' },
         { id: 'fx_contract_payment_request', icon: '🧾', label: 'Đề nghị TT - HĐNT' },
+        // Chỉ hiện khi đã bật quy trình duyệt HĐNT (Cài đặt); HCNS không thấy
+        ...(canViewHdntApproval ? [{ id: 'hdnt_approval', icon: '✅', label: 'Duyệt HĐNT' }] : []),
         ...(isAdmin ? [{ id: 'fx_daily_payment_requests', icon: '📅', label: 'Tổng hợp chung' }] : []),
         { id: 'sales_contract', icon: '📄', label: 'Sales Contract' },
       ],

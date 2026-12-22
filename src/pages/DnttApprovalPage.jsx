@@ -23,7 +23,7 @@ const SHOW_DEBT_TAB = false;
 const dnttUrl = (id) => `${window.location.pathname}?dntt=${encodeURIComponent(id)}`;
 
 // Ô nhập công nợ: số nguyên, cho phép số âm, hiện dấu chấm hàng nghìn khi gõ. value là chuỗi thô ("-1500000").
-const DebtInput = ({ value, onChange, autoFocus, invalid }) => {
+export const DebtInput = ({ value, onChange, autoFocus, invalid }) => {
   const display = value === '' || value === '-' ? value : formatThousands(value);
   return (
     <input type="text" inputMode="numeric" value={display} autoFocus={autoFocus}
@@ -32,7 +32,7 @@ const DebtInput = ({ value, onChange, autoFocus, invalid }) => {
   );
 };
 
-const Modal = ({ title, children, onClose, wide }) => (
+export const Modal = ({ title, children, onClose, wide }) => (
   <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onMouseDown={onClose}>
     <div className={`bg-white rounded-xl shadow-xl w-full ${wide ? 'max-w-3xl' : 'max-w-md'} max-h-[90vh] flex flex-col`} onMouseDown={e => e.stopPropagation()}>
       <div className="px-5 py-3 border-b border-gray-200 flex items-center justify-between">
