@@ -572,26 +572,52 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
     row, isFirstInGroup: true, groupSize: 1, groupIds: [row.id],
   })), [filtered]);
 
-  // Chỉ gộp gốc/con theo Mã lô (do người dùng tự gán qua "Gộp thành lô") — Số đề nghị TT luôn hiện riêng
-  // từng dòng, không tự động gộp nữa (dễ gây nhầm lẫn khi nhiều dòng chỉ tình cờ trùng số).
+  // Gộp gốc/con theo 2 tầng:
+  // 1) Mã lô / Báo giá (do người dùng tự gán qua "Gộp thành 1 báo giá") — ưu tiên trước, giữ nguyên như cũ.
+  // 2) Riêng Thanh Toán Hộ: các dòng còn lại cùng 1 ĐNTT gộp thành 1 dòng tổng (mặc định thu gọn, bấm để xem chi tiết).
+  //    Nhận ĐNTT theo request_id (mã riêng, không trùng); ĐNTT cũ chưa có request_id thì theo khách + số + ngày
+  //    (giống cách bấm số ĐNTT mở lại giấy — xem siblingBatchIds). CHỈ gộp hiển thị, không đổi dữ liệu.
+  //    (23/07 từng bỏ tự gộp theo Số đề nghị vì số gõ tay hay trùng — nay có request_id nên không còn lý do đó.)
+  const dnttGroupKey = (row) => {
+    if (row.request_id) return `dntt-${row.request_id}`;
+    const no = String(row.payment_request_no ?? '').trim();
+    return no ? `dnttcu-${row.customer_id}|${no}|${row.order_date || ''}` : null;
+  };
   const displayItems = useMemo(() => {
     const byCode = {};
     filteredWithMeta.forEach(it => { if (it.row.batch_code) (byCode[it.row.batch_code] ||= []).push(it); });
+    const inCodeGroup = (it) => { const g = it.row.batch_code ? byCode[it.row.batch_code] : null; return !!(g && g.length > 1); };
+    const byDntt = {};
+    if (!isFxContract) {
+      filteredWithMeta.forEach(it => {
+        if (inCodeGroup(it)) return;
+        const k = dnttGroupKey(it.row);
+        if (k) (byDntt[k] ||= []).push(it);
+      });
+    }
     const consumedByBatch = new Set();
     const result = [];
     filteredWithMeta.forEach(it => {
       if (consumedByBatch.has(it.row.id)) return;
       const code = it.row.batch_code;
       const group = code ? byCode[code] : null;
+      const dk = isFxContract || inCodeGroup(it) ? null : dnttGroupKey(it.row);
+      const dGroup = dk ? byDntt[dk] : null;
       if (group && group.length > 1) {
         group.forEach(g => consumedByBatch.add(g.row.id));
         result.push({ kind: 'group', groupKey: `batch-${code}`, keyField: 'batch_code', label: code, items: group });
+      } else if (dGroup && dGroup.length > 1) {
+        dGroup.forEach(g => consumedByBatch.add(g.row.id));
+        result.push({ kind: 'group', groupKey: dk, keyField: 'payment_request_no', label: String(it.row.payment_request_no ?? ''), items: dGroup, isDntt: true });
       } else {
         result.push({ kind: 'single', item: it });
       }
     });
     return result;
-  }, [filteredWithMeta]);
+  }, [filteredWithMeta, isFxContract]);
+  // Nhóm Báo giá: mặc định mở (collapsedBatches = các nhóm đang thu gọn). Nhóm ĐNTT: mặc định THU GỌN chỉ hiện 1 dòng tổng
+  // (cùng 1 tập collapsedBatches nhưng hiểu ngược lại: có trong tập = đang mở ra).
+  const isGroupCollapsed = (groupKey, isDntt) => (isDntt ? !collapsedBatches.has(groupKey) : collapsedBatches.has(groupKey));
 
   // Phân trang: cắt displayItems theo trang hiện tại
   const totalPages = Math.max(1, Math.ceil(displayItems.length / PAGE_SIZE));
@@ -628,23 +654,28 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
 
   // Các cột có giá trị GIỐNG NHAU cho cả nhóm (trừ cột định danh nhóm và các cột tiền/tự tính đã xử lý riêng) —
   // những cột này chỉ cần hiện 1 lần ở dòng gốc, dòng con sẽ để trống.
-  const getCommonKeys = (items, keyField) => {
+  const getCommonKeys = (items, keyField, isDntt = false) => {
     const rows = items.map(it => it.row);
-    const keys = new Set([keyField]); // cột định danh nhóm (Mã lô) luôn giống nhau cả nhóm — ẩn ở dòng con
+    // cột định danh nhóm (Mã lô) luôn giống nhau cả nhóm — ẩn ở dòng con. Nhóm ĐNTT: Số ĐNTT vẫn hiện ở dòng con (bấm để mở lại).
+    const keys = new Set(isDntt ? [] : [keyField]);
     // Số đề nghị TT luôn hiện đầy đủ ở MỌI dòng (kể cả dòng con) để bấm vào xem/sửa lại đề nghị đó.
     const NEVER_BLANK_KEYS = ['payment_request_no'];
     cols.forEach(col => {
       if (col.key === keyField || col.type === 'computed' || SUM_KEYS.includes(col.key) || NEVER_BLANK_KEYS.includes(col.key)) return;
+      // Nhóm ĐNTT: dòng con vẫn sửa được y như trước → chỉ ẩn cột khoá lấy từ ĐNTT / cột chỉ để xem, không ẩn ô nhập tay.
+      if (isDntt && !(col.fromDntt || ['customerCode', 'saleInfo', 'dnttStatus'].includes(col.type))) return;
       const vals = new Set(rows.map(r => r[col.key] ?? ''));
       if (vals.size === 1 && rows[0][col.key] !== null && rows[0][col.key] !== '' && rows[0][col.key] !== undefined) keys.add(col.key);
     });
     return keys;
   };
 
-  const renderGroupRoot = (groupKey, keyField, label, items) => {
+  // isDntt: dòng tổng của 1 ĐNTT (gộp tự động, chỉ để XEM) — không có "Bỏ gộp", không nhập ở dòng tổng;
+  // muốn sửa thì mở ▼ và sửa ở từng dòng chi tiết như trước.
+  const renderGroupRoot = (groupKey, keyField, label, items, isDntt = false) => {
     const rows = items.map(it => it.row);
     const groupIds = rows.map(r => r.id);
-    const collapsed = collapsedBatches.has(groupKey);
+    const collapsed = isGroupCollapsed(groupKey, isDntt);
     const sumField = (key) => rows.reduce((s, r) => s + num(r[key]), 0);
     const sumComputed = (fn) => rows.reduce((s, r) => s + fn(deriveComputed(r)), 0);
     const commonValue = (key) => {
@@ -669,11 +700,12 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
           if (col.key === keyField) {
             content = (
               <span className="flex items-center gap-1.5">
-                <button type="button" onClick={() => toggleCollapseBatch(groupKey)} className="text-gray-400 hover:text-blue-700">
+                <button type="button" onClick={() => toggleCollapseBatch(groupKey)} className="text-gray-400 hover:text-blue-700"
+                  title={collapsed ? `Bấm để xem chi tiết ${rows.length} dòng` : 'Bấm để thu gọn'}>
                   {collapsed ? '⌄' : '︿'}
                 </button>
                 {keyField === 'payment_request_no' ? (
-                  <button type="button" onClick={() => onOpenPaymentRequest?.(rows[0].customer_id, rows[0].payment_request_no, rows.map(r => r.id))} className="text-blue-600 hover:text-blue-800 underline font-medium" title="Bấm để sửa lại ở Đề Nghị Thanh Toán">
+                  <button type="button" onClick={() => onOpenPaymentRequest?.(rows[0].customer_id, rows[0].payment_request_no, isDntt ? siblingBatchIds(rows[0], batches) : rows.map(r => r.id))} className="text-blue-600 hover:text-blue-800 underline font-medium" title="Bấm để sửa lại ở Đề Nghị Thanh Toán">
                     {label}
                   </button>
                 ) : (
@@ -684,11 +716,22 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
                     className="w-full min-w-0 box-border border-2 border-blue-300 rounded px-1.5 py-0.5 text-sm text-blue-600 font-medium bg-blue-50/40"
                   />
                 )}
-                <button type="button" onClick={() => handleUngroup(items)} className="text-xs text-red-400 hover:text-red-600 underline" title="Bỏ gộp — tách các dòng con ra hiện riêng lại">
-                  Bỏ gộp
-                </button>
+                {isDntt ? (
+                  <span className="text-xs text-gray-400 whitespace-nowrap">({rows.length} dòng)</span>
+                ) : (
+                  <button type="button" onClick={() => handleUngroup(items)} className="text-xs text-red-400 hover:text-red-600 underline" title="Bỏ gộp — tách các dòng con ra hiện riêng lại">
+                    Bỏ gộp
+                  </button>
+                )}
               </span>
             );
+          } else if (isDntt && (SUM_KEYS.includes(col.key) || EDITABLE_SUM_KEYS.includes(col.key))) {
+            // Dòng tổng ĐNTT: các cột tiền chỉ hiện TỔNG để xem (kể cả cột nhập tay) — nhập ở từng dòng chi tiết.
+            content = <span className="block text-right">{fmtNum(sumField(col.key))}</span>;
+          } else if (isDntt && ['customer_final_payment_date', 'note', 'batch_code', 'factory_paid_date'].includes(col.key)) {
+            // Ô nhập tay không phải tiền: hiện giá trị chung nếu cả ĐNTT giống nhau, khác nhau thì "—" (sửa ở dòng chi tiết).
+            const same = commonValue(col.key);
+            content = same ? <span className="whitespace-normal break-words leading-snug text-gray-600">{same}</span> : <span className="text-gray-400">—</span>;
           } else if (col.key === 'customer_final_payment_date') {
             const same = commonValue('customer_final_payment_date');
             content = (
@@ -768,7 +811,8 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
     return next;
   });
 
-  const renderRow = (row, isNew, isFirstInGroup = true, groupSize = 1, groupIds = [row.id], isChild = false, commonKeys = EMPTY_SET) => {
+  // dnttChild: dòng chi tiết trong nhóm ĐNTT (gộp tự động) — vẫn nhập/sửa được y như dòng lẻ (dòng tổng chỉ để xem).
+  const renderRow = (row, isNew, isFirstInGroup = true, groupSize = 1, groupIds = [row.id], isChild = false, commonKeys = EMPTY_SET, dnttChild = false) => {
     const computed = deriveComputed(row);
     const disabledAdminOnly = !isAdmin;
     return (
@@ -788,7 +832,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
             // Thông tin này giống nhau cho cả nhóm (kể cả cột định danh nhóm) — đã hiện 1 lần ở dòng gốc rồi, dòng con để trống.
             return <td key={col.key} style={{ minWidth: col.w, whiteSpace: "nowrap" }} className="border-r border-gray-100 bg-white text-center text-gray-300 text-xs" title="Đã hiện ở dòng gốc phía trên">🔒</td>;
           }
-          if (col.key === 'batch_code' && !isChild) {
+          if (col.key === 'batch_code' && (!isChild || dnttChild)) {
             // Dòng đơn lẻ/chưa gộp — ô Mã lô style giống hệt ô "gõ được ở dòng gốc" (viền xanh) để nhất quán,
             // gõ trùng mã ở 2 dòng sẽ tự gộp lại thành nhóm.
             return (
@@ -896,11 +940,11 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
             const blankAtChild = isChild && !SHOW_DETAIL_AT_CHILD.includes(col.key);
             return <td key={col.key} style={{ minWidth: col.w, whiteSpace: "nowrap" }} className="border-r border-gray-100"><Cell col={col} value={blankAtChild ? '' : map[col.key]} /></td>;
           }
-          if (isChild && col.key === 'customer_final_payment_date') {
+          if (isChild && !dnttChild && col.key === 'customer_final_payment_date') {
             // Ngày khách thanh toán lần 2 chỉ cần lấy/hiện ở dòng gốc — dòng con để trống.
             return <td key={col.key} style={{ minWidth: col.w, whiteSpace: "nowrap" }} className="border-r border-gray-100 bg-white text-center text-gray-300 text-xs" title="Đã hiện ở dòng gốc phía trên">🔒</td>;
           }
-          if (isChild && EDITABLE_SUM_KEYS.includes(col.key)) {
+          if (isChild && !dnttChild && EDITABLE_SUM_KEYS.includes(col.key)) {
             // Đã gộp nhóm — số tổng nhập ở dòng gốc phía trên, dòng con không nhập riêng nữa.
             return <td key={col.key} style={{ minWidth: col.w, whiteSpace: "nowrap" }} className="border-r border-gray-100 bg-white text-center text-gray-300 text-xs" title="Nhập ở dòng gốc phía trên">🔒</td>;
           }
@@ -1129,8 +1173,8 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
             {pagedItems.map(d => d.kind === 'group'
               ? (
                 <Fragment key={`group-${d.groupKey}`}>
-                  {renderGroupRoot(d.groupKey, d.keyField, d.label, d.items)}
-                  {!collapsedBatches.has(d.groupKey) && d.items.map(({ row, isFirstInGroup, groupSize, groupIds }) => renderRow(row, false, isFirstInGroup, groupSize, groupIds, true, getCommonKeys(d.items, d.keyField)))}
+                  {renderGroupRoot(d.groupKey, d.keyField, d.label, d.items, !!d.isDntt)}
+                  {!isGroupCollapsed(d.groupKey, !!d.isDntt) && d.items.map(({ row, isFirstInGroup, groupSize, groupIds }) => renderRow(row, false, isFirstInGroup, groupSize, groupIds, true, getCommonKeys(d.items, d.keyField, !!d.isDntt), !!d.isDntt))}
                 </Fragment>
               )
               : renderRow(d.item.row, false, d.item.isFirstInGroup, d.item.groupSize, d.item.groupIds)
