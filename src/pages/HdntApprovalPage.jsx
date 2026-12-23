@@ -225,7 +225,8 @@ export const HdntApprovalPage = ({ profile, isAdmin, isHR }) => {
       if (kind === 'list') await x.exportHdntList(items.map(i => i.contract));
       else {
         const ids = workshopLineIds(items);
-        const lines = ids.length ? await api.hdntExportLines(ids) : [];
+        const contentOf = new Map(items.flatMap(i => i.contract.lines.map(l => [l.id, l.content])));
+        const lines = (ids.length ? await api.hdntExportLines(ids) : []).map(l => ({ ...l, content: contentOf.get(l.id) }));
         if (!lines.length) alert('Không có lệnh nào để xuất (file này không lấy lệnh Dự thảo và lệnh bị Từ chối).');
         else {
           const { failed } = await x.exportHdntWorkshop(lines, (path) => api.downloadDnttFile(path, HDNT_BUCKET));
