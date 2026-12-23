@@ -23,6 +23,10 @@ const voucherData = (v) => ({ id: v.id, goods_desc: v.goods_desc.trim(), usd_rat
 const lineData = (l) => ({ id: l.id, content: l.content.trim(), account_name: l.account_name.trim(), account_no: l.account_no.trim(), qr: l.qr || null, amount: numOrNull(l.amount) });
 const hasVoucher = (v) => !!(v.goods_desc.trim() || v.usd_rate !== '' || v.usd_amount !== '' || v.paid_cny !== '');
 const hasLine = (l) => !!(l.content.trim() || l.account_name.trim() || l.account_no.trim() || l.qr || l.amount !== '');
+// Số tệ còn lại = tổng Đã thu khách − tổng Số tệ của mọi lệnh (kể cả nháp / bị từ chối). Làm tròn TỪNG dòng về 2 số lẻ
+// như database lúc Lưu, để gõ 3 số lẻ cũng không lọt quá 0,01 tệ; cộng bằng xu (số nguyên) nên không có sai số.
+const cents = (v) => Math.round(Number((num(v) * 100).toFixed(4)));
+const remainingCny = (vouchers, lines) => (vouchers.reduce((s, v) => s + cents(v.paid_cny), 0) - lines.reduce((s, l) => s + cents(l.amount), 0)) / 100;
 // Tỷ giá: giữ đủ số lẻ (3.919,6)
 const fmtRate = (v) => (v === '' ? '' : formatThousands(v, 6));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -89,7 +93,10 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
   const lineOpen = (l) => canEdit && DNTT_EDITABLE.includes(l.status);
   const canAppend = canEdit && !generalOpen && ALLOW_APPEND
     && lines.some(l => ['kt3', 'paid'].includes(l.status)) && lines.some(l => DNTT_EDITABLE.includes(l.status));
-  const voucherOpen = (v) => generalOpen || (canAppend && v.isNew);
+  // Hết số tệ còn lại thì nút "+ Thêm lệnh" bị ẩn, nên khách chuyển tiền đợt sau phải thêm được dòng chứng từ TRƯỚC, rồi mới
+  // thêm lệnh. Database vẫn đòi có lệnh nháp / bị từ chối khi Lưu (xem save).
+  const canAppendVoucher = canEdit && !generalOpen && ALLOW_APPEND && lines.some(l => ['kt3', 'paid'].includes(l.status));
+  const voucherOpen = (v) => generalOpen || (canAppendVoucher && v.isNew);
   const imageOpen = (f) => generalOpen || (canAppend && pendingFiles.current.has(f.path));
 
   const customer = customers[general.customer_id];
@@ -130,6 +137,11 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
     if (uploading) { alert('Ảnh đang tải lên, vui lòng đợi xong rồi Lưu.'); return null; }
     const d = changes();
     if (server && !isDirty(d)) return server;
+    // Phiếu đã âm từ trước khi có quy định này: vẫn cho Lưu nếu không âm thêm, để còn sửa dần được
+    if (conLai < 0 && !(server && conLai >= remainingCny(server.vouchers, server.lines))) { alert(overMessage); return null; }
+    if (d.vouchers.length && !generalOpen && !lines.some(l => lineOpen(l) && (!l.isNew || hasLine(l)))) {
+      alert('Bạn vừa thêm dòng chứng từ. Hãy thêm lệnh thanh toán cho số tiền này rồi Lưu cùng lúc.'); return null;
+    }
     if (!server && !d.vouchers.length && !d.lines.length) { alert('Chưa có dòng chứng từ hoặc lệnh thanh toán nào để lưu.'); return null; }
     const before = server ? [...server.payment_images.map(f => f.path), ...server.lines.map(l => l.qr?.path)] : [];
     const r = await api.hdntSave(id, { base_updated_at: server?.updated_at ?? null, ...d });
@@ -154,6 +166,7 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
   const handleSubmitLine = (l) => {
     if (!l.content.trim()) return alert('Lệnh chưa có Nội dung / tài khoản nhận.');
     if (!(num(l.amount) > 0)) return alert('Lệnh chưa có Số tệ.');
+    if (conLai < 0) return alert(overMessage);
     if (!confirm('Bạn có chắc chắn muốn gửi dòng lệnh ĐNTT này cho bộ phận kế toán duyệt?')) return;
     run(`submit-${l.id}`, async () => {
       if (!(await save())) return; // lưu cả phiếu trước để database có đúng số đang hiện trên màn hình
@@ -224,8 +237,9 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
   const phaiThu = lines.reduce((s, l) => s + num(l.amount), 0);
   const daThu = vouchers.reduce((s, v) => s + num(v.paid_cny), 0);
   const chenhLech = daThu - phaiThu;
-  // Dòng "Còn lại" dưới bảng lệnh: tệ khách đã chuyển nhưng chưa lên lệnh (tính mọi lệnh, kể cả nháp / bị từ chối)
-  const conLai = Math.round(chenhLech * 100) / 100; // bỏ sai số số lẻ để không hiện -0
+  // Dòng "Còn lại" dưới bảng lệnh: hết thì ẩn nút thêm lệnh, âm thì không cho Lưu / Gửi duyệt
+  const conLai = remainingCny(vouchers, lines);
+  const overMessage = `Tổng Số tệ của các lệnh đang vượt ${fmtCny(-conLai)} tệ so với số tệ đã thu của khách. Hãy giảm Số tệ của lệnh${generalOpen ? ' hoặc kiểm tra lại "Đã thu khách"' : ''}.`;
   const conLaiVnd = lineVnd(conLai, general.cny_rate);
   const vndOf = (l) => (lineOpen(l) || l.amount_vnd == null ? lineVnd(l.amount, general.cny_rate) : l.amount_vnd);
 
@@ -269,7 +283,7 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
         {server && <button onClick={handleReload} disabled={!!busy} className="text-xs text-gray-500 hover:text-gray-700 underline">↻ Tải lại phiếu</button>}
         {server && !canEdit && <span className="text-xs text-gray-500">🔒 Bạn chỉ xem được phiếu này.</span>}
         {server && canEdit && !generalOpen && <span className="text-xs text-gray-500">🔒 Đã có lệnh gửi duyệt nên thông tin chung, tỷ giá và bảng chứng từ bị khoá.
-          {canAppend ? ' Vẫn thêm được dòng chứng từ và ảnh mới cho lần khách chuyển tiền sau.' : ''}</span>}
+          {canAppendVoucher ? ' Khách chuyển tiền thêm thì thêm dòng chứng từ mới trước, rồi thêm lệnh.' : ''}</span>}
         {server && canEdit && dirty && <span className="text-xs text-amber-700">● Có thay đổi chưa Lưu</span>}
         {flash && <span className="text-xs text-emerald-700">{flash}</span>}
       </div>
@@ -306,7 +320,7 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="text-xs font-semibold text-gray-600 uppercase">Bảng chứng từ</label>
-              {(generalOpen || canAppend) && <button onClick={() => setVouchers(r => [...r, newVoucher()])} className="text-blue-600 hover:text-blue-800 text-sm">+ Thêm dòng chứng từ</button>}
+              {(generalOpen || canAppendVoucher) && <button onClick={() => setVouchers(r => [...r, newVoucher()])} className="text-blue-600 hover:text-blue-800 text-sm">+ Thêm dòng chứng từ</button>}
             </div>
             <table className="w-full table-fixed">
               <thead><tr>
@@ -343,7 +357,9 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="text-xs font-semibold text-gray-600 uppercase">Thanh toán ngoại tệ cho khách — mỗi dòng là 1 lệnh, gửi duyệt riêng từng lệnh</label>
-              {canEdit && <button onClick={() => setLines(r => [...r, newLine()])} className="text-blue-600 hover:text-blue-800 text-sm">+ Thêm lệnh</button>}
+              {canEdit && (conLai > 0
+                ? <button onClick={() => setLines(r => [...r, newLine()])} className="text-blue-600 hover:text-blue-800 text-sm">+ Thêm lệnh</button>
+                : <span className="text-xs text-gray-400">{daThu > 0 ? 'Đã hết số tệ còn lại' : 'Nhập "Đã thu khách" trước để thêm lệnh'}</span>)}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full table-fixed min-w-[1080px]">
@@ -390,7 +406,7 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
                           </div>
                         </td>
                         <td className={td}><div className={calc} title="Tự lấy từ Tỷ giá CNY ở bảng chứng từ">{fmtRate(general.cny_rate)}</div></td>
-                        <td className={td}><fieldset disabled={!open}><MoneyInput value={l.amount} onChange={x => setL(l.id, 'amount', x)} allowDecimal className={`${box} text-right`} /></fieldset></td>
+                        <td className={td}><fieldset disabled={!open}><MoneyInput value={l.amount} onChange={x => setL(l.id, 'amount', x)} allowDecimal className={`${box} text-right ${open && conLai < 0 && num(l.amount) > 0 ? '!border-red-500' : ''}`} /></fieldset></td>
                         <td className={td}><div className={calc} title="Số tệ × Tỷ giá CNY (VNĐ)">{fmtNum(vndOf(l))}</div></td>
                         <td className={`${td} whitespace-nowrap text-right`}>
                           {open && <>
@@ -411,6 +427,7 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
                     <td className={`${td} pt-2`}><div className={`${calc} ${conLai < 0 ? '!text-red-600' : ''}`} title="Số tệ còn lại × Tỷ giá CNY (VNĐ)">{fmtNum(conLaiVnd)}</div></td>
                     <td></td>
                   </tr>
+                  {conLai < 0 && <tr><td colSpan={9} data-testid="hdnt-vuot" className="px-2 pt-1 text-sm text-right text-red-600">⚠️ {overMessage}</td></tr>}
                 </tfoot>
               </table>
             </div>
