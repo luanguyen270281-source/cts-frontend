@@ -69,15 +69,16 @@ export const HDNT_WORKSHOP_HEADERS = ['STT', 'SỐ ĐNTT', 'PHÂN LOẠI', 'STK 
 const WIDTHS = [6, 24, 12, 38, 18, 14, 10, 18, 12, 12, 22, 16, 18];
 const QR_COL = 5; // cột E
 
-const cnyText = (v) => (v == null ? '' : Number(v).toLocaleString('vi-VN', { maximumFractionDigits: 2 }));
+// STK NGÂN HÀNG = "Nội dung - Tên chủ TK - STK", thiếu phần nào thì bỏ phần đó (người dùng chốt 23/12/2026, thay 11B)
+const accountText = (l) => [l.content, l.account_name, l.account_no].map(x => String(x ?? '').trim()).filter(Boolean).join(' - ');
 export const hdntWorkshopRow = (l, i) => [
   i + 1, l.request_no || '', null, // PHÂN LOẠI để trống theo mẫu
-  [l.account_no, l.account_name, cnyText(l.amount)].map(x => String(x ?? '').trim()).filter(Boolean).join(' - '), // BA chốt 11B: không có tên ngân hàng
+  accountText(l),
   null, numOrBlank(l.amount), numOrBlank(l.rate), numOrBlank(l.amount_vnd), // Thành tiền ghi bằng đồng (BA chốt 7A)
   l.customer_id || '', l.sale_code || '', l.sale_name || '', l.sale_dept || '', `L${l.line_no}`,
 ];
 
-// lines: kết quả hdnt_export_lines; downloadImage(path) → Blob
+// lines: kết quả hdnt_export_lines, thêm content (web gắn từ danh sách duyệt); downloadImage(path) → Blob
 export async function exportHdntWorkshop(lines, downloadImage) {
   const ExcelJS = await loadExcel();
   const wb = new ExcelJS.Workbook();
@@ -90,12 +91,14 @@ export async function exportHdntWorkshop(lines, downloadImage) {
     const row = ws.addRow(hdntWorkshopRow(l, i));
     [2, 4, 10].forEach(c => { row.getCell(c).numFmt = '@'; }); // chữ: không mất số 0 đầu
     row.getCell(4).alignment = { wrapText: true, vertical: 'middle' };
+    const textLines = Math.ceil(accountText(l).length / 38); // đủ cao để thấy hết chữ của ô STK
+    if (textLines > 1) row.height = 15 * textLines;
     row.getCell(6).numFmt = CNY;
     row.getCell(8).numFmt = VND;
     if (l.qr?.path) {
       try {
         const { image, size } = await imageForExcel(await downloadImage(l.qr.path), l.qr.mediaType);
-        row.height = 90;
+        row.height = Math.max(row.height || 0, 90);
         ws.addImage(wb.addImage(image), qrImageRange(QR_COL - 1, i + 1, WIDTHS[QR_COL - 1], row.height, size));
       } catch (e) { failed.push(`${l.request_no || ''} (L${l.line_no}): ${e.message}`); }
     }
