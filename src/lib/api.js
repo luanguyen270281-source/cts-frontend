@@ -691,9 +691,15 @@ export const api = {
   },
   // createdDate: 'YYYY-MM-DD' hoặc '' (= mọi ngày)
   async dnttApprovalList(createdDate) {
-    const { data, error } = await supabase.rpc('dntt_approval_list', { p_created_date: createdDate || null });
-    if (error) throw new Error(error.message);
-    return data || [];
+    // Màn duyệt mặc định xem mọi ngày nên phải tải theo trang, không thì quá 1000 ĐNTT sẽ bị cắt mất phần cũ
+    const PAGE = 1000;
+    const all = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await supabase.rpc('dntt_approval_list', { p_created_date: createdDate || null }).range(from, from + PAGE - 1);
+      if (error) throw new Error(error.message);
+      all.push(...(data || []));
+      if (!data || data.length < PAGE) return all;
+    }
   },
   async dnttHistory(id) {
     const { data, error } = await supabase.rpc('dntt_history', { p_id: id });

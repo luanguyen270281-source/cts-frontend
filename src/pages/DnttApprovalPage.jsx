@@ -219,6 +219,11 @@ const PayModal = ({ row, onClose, onDone }) => {
   );
 };
 
+// Gửi duyệt mới nhất lên trên (tính theo lần gửi gần nhất); trùng giờ gửi thì ĐNTT tạo sau lên trên
+const timeOf = (v) => (v ? new Date(v).getTime() : 0);
+const sortBySubmitted = (rows) => [...rows].sort((a, b) =>
+  timeOf(b.submitted_at) - timeOf(a.submitted_at) || timeOf(b.created_at) - timeOf(a.created_at));
+
 // ───────── Tab Duyệt ĐNTT ─────────
 const ApprovalTab = ({ profile, isAdmin, customers, sellers }) => {
   const [flow, setFlow] = useState({ kt1: [], kt2: [], kt3: [] });
@@ -226,7 +231,8 @@ const ApprovalTab = ({ profile, isAdmin, customers, sellers }) => {
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState('');
   const [reqNo, setReqNo] = useState('');
-  const [createdDate, setCreatedDate] = useState(localDateISO());
+  // Mặc định để TRỐNG = mọi ngày (23/12/2026, trước đây mặc định hôm nay): ĐNTT tạo hôm trước, hôm nay mới gửi duyệt vẫn phải hiện.
+  const [createdDate, setCreatedDate] = useState('');
   const [sellerId, setSellerId] = useState('');
   const [customerId, setCustomerId] = useState('');
   const [saleId, setSaleId] = useState('');
@@ -238,7 +244,7 @@ const ApprovalTab = ({ profile, isAdmin, customers, sellers }) => {
   // Lọc Ngày gửi duyệt (lần Sale gửi duyệt gần nhất) theo khoảng Từ – Đến, mặc định trống.
   const [submitFrom, setSubmitFrom] = useState('');
   const [submitTo, setSubmitTo] = useState('');
-  // ĐNTT gửi duyệt ngày X có thể được tạo từ trước đó → bắt đầu lọc Ngày gửi duyệt thì bỏ lọc Ngày tạo (mặc định hôm nay)
+  // ĐNTT gửi duyệt ngày X có thể được tạo từ trước đó → bắt đầu lọc Ngày gửi duyệt thì bỏ lọc Ngày tạo
   // để không bị ẩn mất; muốn lọc cả 2 thì chọn lại Ngày tạo sau.
   const changeSubmitRange = (setter) => (v) => {
     if (v && !submitFrom && !submitTo) setCreatedDate('');
@@ -260,7 +266,7 @@ const ApprovalTab = ({ profile, isAdmin, customers, sellers }) => {
     let cancelled = false;
     setLoading(true); setLoadErr('');
     api.dnttApprovalList(createdDate)
-      .then(r => { if (!cancelled) { setRows(r); setSelected(new Set()); } })
+      .then(r => { if (!cancelled) { setRows(sortBySubmitted(r)); setSelected(new Set()); } })
       .catch(e => { if (!cancelled) setLoadErr(e.message); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
