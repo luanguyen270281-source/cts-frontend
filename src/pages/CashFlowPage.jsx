@@ -585,7 +585,9 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
 
   // Gộp gốc/con theo 2 tầng:
   // 1) Mã lô / Báo giá (do người dùng tự gán qua "Gộp thành 1 báo giá") — ưu tiên trước, giữ nguyên như cũ.
-  // 2) Riêng Thanh Toán Hộ: các dòng còn lại cùng 1 ĐNTT gộp thành 1 dòng tổng (mặc định thu gọn, bấm để xem chi tiết).
+  // 2) Các dòng còn lại cùng 1 ĐNTT (Thanh Toán Hộ) / cùng 1 phiếu HĐNT gộp thành 1 dòng tổng (mặc định thu gọn, bấm để xem chi tiết).
+  //    HĐNT: phiếu mới (duyệt theo lệnh) lưu mỗi dòng chứng từ / mỗi lệnh thành 1 lô riêng nên "Còn lại" từng dòng không có nghĩa,
+  //    dòng tổng mới ra đúng số. Trạng thái ở dòng tổng là trạng thái cả hợp đồng; trạng thái từng lệnh xem ở màn Duyệt HĐNT.
   //    Nhận ĐNTT theo request_id (mã riêng, không trùng); ĐNTT cũ chưa có request_id thì theo khách + số + ngày
   //    (giống cách bấm số ĐNTT mở lại giấy — xem siblingBatchIds). CHỈ gộp hiển thị, không đổi dữ liệu.
   //    (23/07 từng bỏ tự gộp theo Số đề nghị vì số gõ tay hay trùng — nay có request_id nên không còn lý do đó.)
@@ -599,20 +601,18 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
     filteredWithMeta.forEach(it => { if (it.row.batch_code) (byCode[it.row.batch_code] ||= []).push(it); });
     const inCodeGroup = (it) => { const g = it.row.batch_code ? byCode[it.row.batch_code] : null; return !!(g && g.length > 1); };
     const byDntt = {};
-    if (!isFxContract) {
-      filteredWithMeta.forEach(it => {
-        if (inCodeGroup(it)) return;
-        const k = dnttGroupKey(it.row);
-        if (k) (byDntt[k] ||= []).push(it);
-      });
-    }
+    filteredWithMeta.forEach(it => {
+      if (inCodeGroup(it)) return;
+      const k = dnttGroupKey(it.row);
+      if (k) (byDntt[k] ||= []).push(it);
+    });
     const consumedByBatch = new Set();
     const result = [];
     filteredWithMeta.forEach(it => {
       if (consumedByBatch.has(it.row.id)) return;
       const code = it.row.batch_code;
       const group = code ? byCode[code] : null;
-      const dk = isFxContract || inCodeGroup(it) ? null : dnttGroupKey(it.row);
+      const dk = inCodeGroup(it) ? null : dnttGroupKey(it.row);
       const dGroup = dk ? byDntt[dk] : null;
       if (group && group.length > 1) {
         group.forEach(g => consumedByBatch.add(g.row.id));
@@ -625,7 +625,7 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
       }
     });
     return result;
-  }, [filteredWithMeta, isFxContract]);
+  }, [filteredWithMeta]);
   // Nhóm Báo giá: mặc định mở (collapsedBatches = các nhóm đang thu gọn). Nhóm ĐNTT: mặc định THU GỌN chỉ hiện 1 dòng tổng
   // (cùng 1 tập collapsedBatches nhưng hiểu ngược lại: có trong tập = đang mở ra).
   const isGroupCollapsed = (groupKey, isDntt) => (isDntt ? !collapsedBatches.has(groupKey) : collapsedBatches.has(groupKey));
@@ -947,7 +947,8 @@ export const CashFlowPage = ({ batches = [], customers = {}, sellers = {}, isAdm
               fxAmountVnd: computed.fxAmountVnd, fxRemaining: computed.fxRemaining };
             // "Tiền hàng", "Tổng (= giá trị xuất hóa đơn)", "Tổng tiền Việt" và "Còn lại" (Hợp đồng ngoại thương)
             // vẫn hiện chi tiết từng dòng con — các cột tự tính còn lại chỉ hiện tổng ở dòng gốc như trước.
-            const SHOW_DETAIL_AT_CHILD = ['amountVnd', 'invoice_amount', 'fxAmountVnd', 'fxRemaining'];
+            // Dòng chi tiết của nhóm ĐNTT/phiếu HĐNT: không hiện "Còn lại" (HĐNT) từng dòng — chỉ dòng tổng mới có nghĩa.
+            const SHOW_DETAIL_AT_CHILD = dnttChild ? ['amountVnd', 'invoice_amount', 'fxAmountVnd'] : ['amountVnd', 'invoice_amount', 'fxAmountVnd', 'fxRemaining'];
             const blankAtChild = isChild && !SHOW_DETAIL_AT_CHILD.includes(col.key);
             return <td key={col.key} style={{ minWidth: col.w, whiteSpace: "nowrap" }} className="border-r border-gray-100"><Cell col={col} value={blankAtChild ? '' : map[col.key]} /></td>;
           }
