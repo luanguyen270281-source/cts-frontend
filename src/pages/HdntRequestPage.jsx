@@ -224,6 +224,9 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
   const phaiThu = lines.reduce((s, l) => s + num(l.amount), 0);
   const daThu = vouchers.reduce((s, v) => s + num(v.paid_cny), 0);
   const chenhLech = daThu - phaiThu;
+  // Dòng "Còn lại" dưới bảng lệnh: tệ khách đã chuyển nhưng chưa lên lệnh (tính mọi lệnh, kể cả nháp / bị từ chối)
+  const conLai = Math.round(chenhLech * 100) / 100; // bỏ sai số số lẻ để không hiện -0
+  const conLaiVnd = lineVnd(conLai, general.cny_rate);
   const vndOf = (l) => (lineOpen(l) || l.amount_vnd == null ? lineVnd(l.amount, general.cny_rate) : l.amount_vnd);
 
   if (loading) return <div className="p-8 text-center text-gray-500">⏳ Đang tải phiếu...</div>;
@@ -400,6 +403,15 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
                     );
                   })}
                 </tbody>
+                <tfoot>
+                  <tr data-testid="hdnt-con-lai" className="font-semibold">
+                    <td colSpan={5} className="px-2 pt-2 pb-1 text-sm text-right text-gray-700">Còn lại</td>
+                    <td className={`${td} pt-2`}><div className={calc}>{fmtRate(general.cny_rate) || '0'}</div></td>
+                    <td className={`${td} pt-2`}><div className={`${calc} ${conLai < 0 ? '!text-red-600' : ''}`} title="Tổng Đã thu khách (bảng chứng từ) − Tổng Số tệ của các lệnh">{fmtCny(conLai)}</div></td>
+                    <td className={`${td} pt-2`}><div className={`${calc} ${conLai < 0 ? '!text-red-600' : ''}`} title="Số tệ còn lại × Tỷ giá CNY (VNĐ)">{fmtNum(conLaiVnd)}</div></td>
+                    <td></td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </div>
