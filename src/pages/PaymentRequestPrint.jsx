@@ -122,7 +122,8 @@ const blankFxRow = () => ({ id: null, noiDung: '', tyGia: '', soTe: '', tenChuTK
 
 // Ô nhập số hiển thị có dấu chấm phân cách hàng nghìn (VD: 1.000.000) ngay khi gõ.
 // allowDecimal=true (dùng cho Số tệ) cho phép gõ cả số thập phân, không tự format dấu phân cách khi đang gõ.
-export const MoneyInput = ({ value, onChange, className, allowDecimal = false }) => {
+// maxDecimals: số chữ số tối đa sau dấu phẩy (bỏ trống = không giới hạn), chỉ dùng cùng allowDecimal
+export const MoneyInput = ({ value, onChange, className, allowDecimal = false, maxDecimals }) => {
   if (allowDecimal) {
     // Hiện dấu chấm phân cách hàng nghìn ở phần nguyên, dấu phẩy cho phần thập phân (kiểu VN) —
     // vẫn lưu giá trị chuẩn (dùng dấu chấm cho thập phân) để tính toán không bị sai.
@@ -141,7 +142,7 @@ export const MoneyInput = ({ value, onChange, className, allowDecimal = false })
           let raw = e.target.value.replace(/\./g, '').replace(/[^0-9,]/g, '');
           const parts = raw.split(',');
           const intPart = parts[0] || '';
-          const decPart = parts.length > 1 ? parts.slice(1).join('') : undefined;
+          const decPart = parts.length > 1 ? parts.slice(1).join('').slice(0, maxDecimals) : undefined;
           onChange(decPart !== undefined ? `${intPart}.${decPart}` : intPart);
         }}
         className={className}
@@ -274,7 +275,7 @@ export const PaymentRequestPaper = ({ docLabel, isFx, requestNo, requestDate, cu
           {fxRows.filter(r => r.noiDung || r.tyGia || r.soTe).map((r, i) => (
             <tr key={i}>
               <td style={{ whiteSpace: 'pre-line' }}>{r.noiDung}</td>
-              <td style={{ textAlign: 'right' }}>{r.tyGia}</td>
+              <td style={{ textAlign: 'right' }}>{r.tyGiaText ?? r.tyGia}</td>
               <td style={{ textAlign: 'right' }}>{r.soTe ? money(r.soTe) : ''}</td>
               <td style={{ textAlign: 'right' }}>{fmtNum(fxThanhTien(r))}</td>
             </tr>

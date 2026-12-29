@@ -23,6 +23,21 @@ export const fmtCny = (v) => (v === null || v === undefined || v === '' ? '' : f
 // Làm tròn đến đồng, khớp với database (toFixed bỏ sai số nhị phân của phép nhân trước khi làm tròn)
 export const lineVnd = (amount, rate) => Math.round(Number(((Number(amount) || 0) * (Number(rate) || 0)).toFixed(4)));
 
+// Tỷ giá CNY của phiếu = tổng Tổng tiền Việt ÷ tổng Đã thu khách (CNY), 2 số lẻ, số lẻ thứ 3 từ 5 trở lên thì làm tròn lên
+// (12,125 → 12,13). Tính bằng số nguyên (đồng và xu) nên không lệch do sai số nhị phân. Chưa đủ số để tính → ''.
+export const calcCnyRate = (vouchers) => {
+  const vnd = vouchers.reduce((s, v) => s + lineVnd(v.usd_amount, v.usd_rate), 0);
+  const cents = vouchers.reduce((s, v) => s + Math.round(Number(((Number(v.paid_cny) || 0) * 100).toFixed(4))), 0);
+  if (!(vnd > 0 && cents > 0)) return '';
+  const rate = Math.floor((vnd * 20000 + cents) / (2 * cents)) / 100;
+  return rate > 0 ? String(rate) : '';
+};
+// Luôn hiện ít nhất 2 số lẻ (3.919,60); phiếu cũ đã khoá có tỷ giá nhiều số lẻ hơn thì hiện đủ
+export const fmtRate = (v) => {
+  const [int, dec = ''] = formatThousands(v, 6).split(',');
+  return int && `${int},${dec.padEnd(2, '0')}`;
+};
+
 // 166428.66 → "Một trăm sáu mươi sáu nghìn bốn trăm hai mươi tám phẩy sáu mươi sáu tệ"
 export const cnyToWords = (v) => {
   const cents = Math.round(Math.abs(Number(v) || 0) * 100);
