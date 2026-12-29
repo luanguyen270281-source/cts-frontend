@@ -58,7 +58,7 @@ export const DDHPreview = ({ c, seller, customer, onChangePaymentTerms }) => {
 
       <div className="mb-3 text-sm">
         <div className="font-bold uppercase">Điều 2: Địa điểm và thời hạn giao hàng</div>
-        <div>– Địa điểm giao hàng: Tại kho của bên B.</div>
+        <div style={{ textAlign: 'justify' }}>– Địa điểm giao hàng: Tại kho của Bên B, địa chỉ: Km 10 Đại lộ Thăng Long, Cụm công nghiệp An Khánh, xã Sơn Đồng, thành phố Hà Nội.</div>
         <div>– Thời gian: Trong vòng 30 ngày kể từ ngày nhận đơn đặt hàng của bên A, trừ khi xảy ra sự kiện bất khả kháng.</div>
       </div>
 
