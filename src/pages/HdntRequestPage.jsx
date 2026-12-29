@@ -4,11 +4,11 @@
 // Phiếu cũ vẫn dùng PaymentRequestPrint như trước (App.jsx chọn form theo phiếu).
 import { useEffect, useRef, useState } from 'react';
 import { api, HDNT_BUCKET } from '../lib/api';
-import { fmtNum, formatThousands } from '../helpers';
+import { fmtNum } from '../helpers';
 import { SearchableSelect } from '../components/SearchableSelect';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue } from '../utils/customerOptions';
 import { DNTT_EDITABLE, dnttStatusLabel, dnttStatusCls, fmtDateTimeVN, fmtDateOnlyVN } from '../utils/dntt';
-import { ALLOW_APPEND, HDNT_ACTION_LABEL, cnyToWords, fmtCny, hdntStatusCls, hdntStatusLabel, lineVnd } from '../utils/hdnt';
+import { ALLOW_APPEND, HDNT_ACTION_LABEL, calcCnyRate, cnyToWords, fmtCny, fmtRate, hdntStatusCls, hdntStatusLabel, lineVnd } from '../utils/hdnt';
 import { DnttThumb, ImagePreview, MoneyInput, PasteZone, PaymentRequestPaper, printInto, todayISO } from './PaymentRequestPrint';
 
 const DOC_LABEL = 'Hợp Đồng Ngoại Thương';
@@ -27,8 +27,6 @@ const hasLine = (l) => !!(l.content.trim() || l.account_name.trim() || l.account
 // như database lúc Lưu, để gõ 3 số lẻ cũng không lọt quá 0,01 tệ; cộng bằng xu (số nguyên) nên không có sai số.
 const cents = (v) => Math.round(Number((num(v) * 100).toFixed(4)));
 const remainingCny = (vouchers, lines) => (vouchers.reduce((s, v) => s + cents(v.paid_cny), 0) - lines.reduce((s, l) => s + cents(l.amount), 0)) / 100;
-// Tỷ giá: giữ đủ số lẻ (3.919,6)
-const fmtRate = (v) => (v === '' ? '' : formatThousands(v, 6));
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const fromServer = (r) => ({
@@ -110,6 +108,13 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
   const setV = (vid, key, v) => setVouchers(rows => rows.map(r => (r.id === vid ? { ...r, [key]: v } : r)));
   const setL = (lid, key, v) => setLines(rows => rows.map(r => (r.id === lid ? { ...r, [key]: v } : r)));
 
+  // Tỷ giá CNY tự tính, không nhập tay; mọi lệnh dùng chung. Đã có lệnh gửi duyệt thì giữ đúng tỷ giá đã lưu. Phiếu cũ
+  // không có Tiền hàng $ (không tính được) thì giữ tỷ giá đã lưu cho tới khi số liệu chứng từ bị sửa.
+  const figures = (list) => list.filter(hasVoucher).map(v => [numOrNull(v.usd_rate), numOrNull(v.usd_amount), numOrNull(v.paid_cny)]);
+  const savedRate = str(server?.cny_rate);
+  const cnyRate = !(canEdit && generalOpen) ? savedRate
+    : calcCnyRate(vouchers) || (server && same(figures(vouchers), figures(fromServer(server).vouchers)) ? savedRate : '');
+
   // ── Phần đã sửa so với bản đang lưu ──
   const changes = () => {
     const base = server ? fromServer(server) : { general: null, vouchers: [], lines: [], images: [] };
@@ -120,8 +125,9 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
       lines: lines.filter(l => lineOpen(l) && (old(base.lines, l) ? !same(lineData(l), lineData(old(base.lines, l))) : hasLine(l))).map(lineData),
       removed_lines: base.lines.filter(o => !old(lines, o)).map(o => o.id),
     };
-    if (generalOpen && !same(general, base.general)) {
-      d.general = { ...general, cny_rate: numOrNull(general.cny_rate), note_changed: !!server && general.note !== base.general.note };
+    const g = { ...general, cny_rate: cnyRate };
+    if (generalOpen && !same(g, base.general)) {
+      d.general = { ...g, cny_rate: numOrNull(cnyRate), note_changed: !!server && general.note !== base.general.note };
     }
     if (!same(images.map(f => f.path), base.images.map(f => f.path))) d.images = images;
     return d;
@@ -133,7 +139,7 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
     if (!general.customer_id) { alert('Vui lòng chọn khách hàng trước khi lưu.'); return null; }
     if (!general.request_no.trim()) { alert('Vui lòng nhập Số đề nghị TT trước khi lưu.'); return null; }
     if (!general.request_date) { alert('Vui lòng chọn Ngày làm đề nghị.'); return null; }
-    if (!(num(general.cny_rate) > 0)) { alert('Vui lòng nhập Tỷ giá CNY ở bảng chứng từ.'); return null; }
+    if (!(num(cnyRate) > 0)) { alert('Chưa tính được Tỷ giá CNY. Vui lòng nhập đủ Tỉ giá $, Tiền hàng $ và Đã thu khách (CNY) ở bảng chứng từ.'); return null; }
     if (uploading) { alert('Ảnh đang tải lên, vui lòng đợi xong rồi Lưu.'); return null; }
     const d = changes();
     if (server && !isDirty(d)) return server;
@@ -240,8 +246,8 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
   // Dòng "Còn lại" dưới bảng lệnh: hết thì ẩn nút thêm lệnh, âm thì không cho Lưu / Gửi duyệt
   const conLai = remainingCny(vouchers, lines);
   const overMessage = `Tổng Số tệ của các lệnh đang vượt ${fmtCny(-conLai)} tệ so với số tệ đã thu của khách. Hãy giảm Số tệ của lệnh${generalOpen ? ' hoặc kiểm tra lại "Đã thu khách"' : ''}.`;
-  const conLaiVnd = lineVnd(conLai, general.cny_rate);
-  const vndOf = (l) => (lineOpen(l) || l.amount_vnd == null ? lineVnd(l.amount, general.cny_rate) : l.amount_vnd);
+  const conLaiVnd = lineVnd(conLai, cnyRate);
+  const vndOf = (l) => (lineOpen(l) || l.amount_vnd == null ? lineVnd(l.amount, cnyRate) : l.amount_vnd);
 
   if (loading) return <div className="p-8 text-center text-gray-500">⏳ Đang tải phiếu...</div>;
   if (loadErr) return (
@@ -325,11 +331,11 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
             <table className="w-full table-fixed">
               <thead><tr>
                 <th className={`${th} w-[20%]`}>Diễn giải</th><th className={`${th} w-[10%]`}>Tỉ giá $</th><th className={`${th} w-[12%]`}>Tiền hàng $</th>
-                <th className={`${th} w-[14%]`}>Tổng tiền Việt</th><th className={`${th} w-[11%]`}>Tỷ giá CNY <span className="text-red-500">*</span></th>
+                <th className={`${th} w-[14%]`}>Tổng tiền Việt</th><th className={`${th} w-[11%]`}>Tỷ giá CNY (tự tính)</th>
                 <th className={`${th} w-[14%]`}>CTS phải thu (CNY)</th><th className={`${th} w-[15%]`}>Đã thu khách (CNY)</th><th className="w-[4%]"></th>
               </tr></thead>
               <tbody>
-                {vouchers.map((v, i) => {
+                {vouchers.map(v => {
                   const open = voucherOpen(v);
                   return (
                     <tr key={v.id}>
@@ -337,12 +343,10 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
                       <td className={td}><fieldset disabled={!open}><MoneyInput value={v.usd_rate} onChange={x => setV(v.id, 'usd_rate', x)} allowDecimal className={`${box} text-right`} /></fieldset></td>
                       <td className={td}><fieldset disabled={!open}><MoneyInput value={v.usd_amount} onChange={x => setV(v.id, 'usd_amount', x)} allowDecimal className={`${box} text-right`} /></fieldset></td>
                       <td className={td}><div className={calc} title="Tự tính = Tỉ giá $ × Tiền hàng $">{fmtNum(num(v.usd_rate) * num(v.usd_amount))}</div></td>
-                      {/* Cả hợp đồng dùng 1 tỷ giá CNY (BA chốt 2A): nhập ở dòng đầu, các dòng sau tự hiện theo */}
-                      <td className={td}>{i === 0
-                        ? <fieldset disabled={!generalOpen}><MoneyInput value={general.cny_rate} onChange={x => setG('cny_rate', x)} allowDecimal className={`${box} text-right ${num(general.cny_rate) > 0 ? '' : '!border-red-300'}`} /></fieldset>
-                        : <div className={calc} title="Cả hợp đồng dùng 1 tỷ giá CNY, sửa ở dòng đầu">{fmtRate(general.cny_rate)}</div>}</td>
+                      {/* Cả hợp đồng dùng 1 tỷ giá CNY (BA chốt 2A) nên mọi dòng hiện cùng một số */}
+                      <td className={td}><div className={calc} data-testid="hdnt-ty-gia" title="Tự tính = Tổng tiền Việt ÷ Đã thu khách (CNY). Nhiều dòng chứng từ thì lấy tổng chia tổng">{fmtRate(cnyRate) || '—'}</div></td>
                       <td className={td}><div className={calc} title="Tự tính = tổng Số tệ của các lệnh">{fmtCny(phaiThu)}</div></td>
-                      <td className={td}><fieldset disabled={!open}><MoneyInput value={v.paid_cny} onChange={x => setV(v.id, 'paid_cny', x)} allowDecimal className={`${box} text-right`} /></fieldset></td>
+                      <td className={td}><fieldset disabled={!open}><MoneyInput value={v.paid_cny} onChange={x => setV(v.id, 'paid_cny', x)} allowDecimal maxDecimals={2} className={`${box} text-right`} /></fieldset></td>
                       <td className={`${td} text-center`}>{open && <button onClick={() => handleRemoveVoucher(v)} title="Bỏ dòng chứng từ này" className="text-red-500 hover:text-red-700 text-sm">✕</button>}</td>
                     </tr>
                   );
@@ -405,7 +409,7 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
                             )}
                           </div>
                         </td>
-                        <td className={td}><div className={calc} title="Tự lấy từ Tỷ giá CNY ở bảng chứng từ">{fmtRate(general.cny_rate)}</div></td>
+                        <td className={td}><div className={calc} title="Tự lấy từ Tỷ giá CNY ở bảng chứng từ">{fmtRate(cnyRate)}</div></td>
                         <td className={td}><fieldset disabled={!open}><MoneyInput value={l.amount} onChange={x => setL(l.id, 'amount', x)} allowDecimal className={`${box} text-right ${open && conLai < 0 && num(l.amount) > 0 ? '!border-red-500' : ''}`} /></fieldset></td>
                         <td className={td}><div className={calc} title="Số tệ × Tỷ giá CNY (VNĐ)">{fmtNum(vndOf(l))}</div></td>
                         <td className={`${td} whitespace-nowrap text-right`}>
@@ -422,7 +426,7 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
                 <tfoot>
                   <tr data-testid="hdnt-con-lai" className="font-semibold">
                     <td colSpan={5} className="px-2 pt-2 pb-1 text-sm text-right text-gray-700">Còn lại</td>
-                    <td className={`${td} pt-2`}><div className={calc}>{fmtRate(general.cny_rate) || '0'}</div></td>
+                    <td className={`${td} pt-2`}><div className={calc}>{fmtRate(cnyRate) || '0'}</div></td>
                     <td className={`${td} pt-2`}><div className={`${calc} ${conLai < 0 ? '!text-red-600' : ''}`} title="Tổng Đã thu khách (bảng chứng từ) − Tổng Số tệ của các lệnh">{fmtCny(conLai)}</div></td>
                     <td className={`${td} pt-2`}><div className={`${calc} ${conLai < 0 ? '!text-red-600' : ''}`} title="Số tệ còn lại × Tỷ giá CNY (VNĐ)">{fmtNum(conLaiVnd)}</div></td>
                     <td></td>
@@ -472,7 +476,7 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
         <PaymentRequestPaper isFx docLabel={DOC_LABEL} requestNo={general.request_no} requestDate={general.request_date} customerId={general.customer_id}
           customerName={customerName} saleName={general.sale_name} salePhone={general.sale_phone} note={general.note}
           voucherRows={vouchers.filter(hasVoucher).map(v => ({ dienGiai: v.goods_desc, tyGiaRow: v.usd_rate, tienHangRow: v.usd_amount, daThuKhach: v.paid_cny }))}
-          fxRows={lines.filter(hasLine).map(l => ({ noiDung: l.content, tyGia: general.cny_rate, soTe: l.amount }))}
+          fxRows={lines.filter(hasLine).map(l => ({ noiDung: l.content, tyGia: cnyRate, tyGiaText: fmtRate(cnyRate), soTe: l.amount }))}
           ctsPhaiThuFor={() => phaiThu} totalPhaiThu={phaiThu} totalThuKhach={daThu} chenhLech={chenhLech}
           phaiThuKhach={chenhLech < 0 ? -chenhLech : 0} phaiTraKhach={chenhLech > 0 ? -chenhLech : 0}
           totalTienChuyen={lines.reduce((s, l) => s + vndOf(l), 0)} soTienBangChu={cnyToWords(phaiThu || chenhLech)} />
