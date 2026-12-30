@@ -1,4 +1,6 @@
 // File: src/pages/InvoiceAddressPrint.jsx
+import { printHtml } from '../utils/printHtml';
+
 // In tem gửi/nhận (Người gửi = bên bán, Người nhận = khách hàng) cho các hóa đơn đã chọn —
 // nhiều tem xếp liên tiếp trên CÙNG 1 tờ A4 (không phải 1 tem/1 tờ, đỡ phí giấy), mỗi tem chiếm
 // gần hết bề ngang tờ giấy, có đường kẻ đứt + dấu cắt giữa các tem để tiện cắt rời rồi dán.
@@ -127,15 +129,7 @@ export const InvoiceAddressPrint = ({ invoices, customers, sellers, saleProfiles
 
   const doPrint = () => {
     const content = document.getElementById('invoice-address-print-zone').innerHTML;
-    const w = window.open('', '_blank');
-    if (!w) {
-      alert('Trình duyệt đang chặn cửa sổ bật lên (popup). Vui lòng cho phép popup cho trang này rồi bấm lại.');
-      return;
-    }
-    w.document.write(getFullHtml(content));
-    w.document.close();
-    w.onload = () => { w.focus(); w.print(); w.close(); };
-    setTimeout(() => { if (!w.closed) { w.focus(); w.print(); w.close(); } }, 800);
+    printHtml(getFullHtml(content));
   };
 
   return (

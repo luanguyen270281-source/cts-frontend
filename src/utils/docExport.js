@@ -3,6 +3,8 @@
 // Tách riêng từ logic tương tự trong ContractViewer.jsx để dùng lại cho các trang mới
 // (Sales Contract...) mà không phải sửa/đụng vào ContractViewer.jsx đang chạy ổn định.
 
+import { printHtml } from './printHtml';
+
 const HTML2PDF_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
 const HTMLDOCX_SRC = 'https://unpkg.com/html-docx-js/dist/html-docx.js';
 
@@ -31,15 +33,7 @@ const getFullHtml = (innerHTML, printStyle) => {
 
 export const doPrintZone = (zoneId, printStyle) => {
   const content = document.getElementById(zoneId).innerHTML;
-  const w = window.open('', '_blank');
-  if (!w) {
-    alert('Trình duyệt đang chặn cửa sổ bật lên (popup). Vui lòng cho phép popup cho trang này rồi bấm lại.');
-    return;
-  }
-  w.document.write(getFullHtml(content, printStyle));
-  w.document.close();
-  w.onload = () => { w.focus(); w.print(); w.close(); };
-  setTimeout(() => { if (!w.closed) { w.focus(); w.print(); w.close(); } }, 800);
+  printHtml(getFullHtml(content, printStyle));
 };
 
 export const doDownloadPDFZone = async (zoneId, filename) => {

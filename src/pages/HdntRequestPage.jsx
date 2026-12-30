@@ -9,7 +9,7 @@ import { SearchableSelect } from '../components/SearchableSelect';
 import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionValue } from '../utils/customerOptions';
 import { DNTT_EDITABLE, dnttStatusLabel, dnttStatusCls, fmtDateTimeVN, fmtDateOnlyVN } from '../utils/dntt';
 import { ALLOW_APPEND, HDNT_ACTION_LABEL, calcCnyRate, cnyToWords, fmtCny, fmtRate, hdntStatusCls, hdntStatusLabel, lineVnd } from '../utils/hdnt';
-import { DnttThumb, ImagePreview, MoneyInput, PasteZone, PaymentRequestPaper, printInto, todayISO } from './PaymentRequestPrint';
+import { DnttThumb, ImagePreview, MoneyInput, PasteZone, PaymentRequestPaper, printPaper, todayISO } from './PaymentRequestPrint';
 
 const DOC_LABEL = 'Hợp Đồng Ngoại Thương';
 const str = (v) => (v === null || v === undefined ? '' : String(v));
@@ -210,9 +210,7 @@ export const HdntRequestPage = ({ requestId = null, customers = {}, myName = '',
     load();
   };
   const handlePrint = () => {
-    const w = window.open('', '_blank');
-    if (!w) return alert('Trình duyệt đang chặn cửa sổ bật lên (popup). Cho phép popup cho trang này rồi bấm lại.');
-    printInto(w, document.getElementById('dntt-print-zone').innerHTML);
+    printPaper(document.getElementById('dntt-print-zone').innerHTML);
   };
 
   // ── Ảnh: tải lên ngay khi chọn, chỉ có hiệu lực khi bấm Lưu ──
