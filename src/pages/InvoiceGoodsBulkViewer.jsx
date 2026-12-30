@@ -1,6 +1,7 @@
 // File: src/pages/InvoiceGoodsBulkViewer.jsx
 // Xem/in nhiều hóa đơn hàng hóa cùng lúc (mỗi hóa đơn 1 trang riêng khi in).
 import { fmtNum } from '../helpers';
+import { printHtml } from '../utils/printHtml';
 
 const PRINT_STYLE = `
   @page { size: A4 portrait; margin: 20mm; }
@@ -74,15 +75,7 @@ export const InvoiceGoodsBulkViewer = ({ invoices, onClose }) => {
 
   const doPrint = () => {
     const content = document.getElementById('invoice-bulk-print-zone').innerHTML;
-    const w = window.open('', '_blank');
-    if (!w) {
-      alert('Trình duyệt đang chặn cửa sổ bật lên (popup). Vui lòng cho phép popup cho trang này rồi bấm lại.');
-      return;
-    }
-    w.document.write(getFullHtml(content));
-    w.document.close();
-    w.onload = () => { w.focus(); w.print(); w.close(); };
-    setTimeout(() => { if (!w.closed) { w.focus(); w.print(); w.close(); } }, 800);
+    printHtml(getFullHtml(content));
   };
 
   return (

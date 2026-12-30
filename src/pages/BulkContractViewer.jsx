@@ -14,6 +14,7 @@ import { HDNTVCMPreview } from '../previews/HDNTVCMPreview';
 import { DDHVCMPreview } from '../previews/DDHVCMPreview';
 import { BBBGVCMPreview } from '../previews/BBBGVCMPreview';
 import { PLVCMPreview } from '../previews/PLVCMPreview';
+import { printHtml } from '../utils/printHtml';
 
 const PREVIEW_MAP = {
   HDNT: HDNTPreview, DDH: DDHPreview, BBBG: BBBGPreview,
@@ -85,15 +86,7 @@ export const BulkContractViewer = ({ contracts, sellers, customers, onClose }) =
 
   const doPrint = () => {
     const content = document.getElementById('bulk-print-zone').innerHTML;
-    const w = window.open('', '_blank');
-    if (!w) {
-      alert('Trình duyệt đang chặn cửa sổ bật lên (popup). Vui lòng cho phép popup cho trang này (thường có biểu tượng 🚫 trên thanh địa chỉ) rồi bấm lại.');
-      return;
-    }
-    w.document.write(getFullHtml(content));
-    w.document.close();
-    w.onload = () => { w.focus(); w.print(); w.close(); };
-    setTimeout(() => { if (!w.closed) { w.focus(); w.print(); w.close(); } }, 800);
+    printHtml(getFullHtml(content));
   };
 
   const doDownloadPDF = async () => {

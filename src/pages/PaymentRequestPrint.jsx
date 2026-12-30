@@ -6,6 +6,7 @@ import { buildCustomerOptions, parseCustomerOptionValue, encodeCustomerOptionVal
 import { SearchableSelect } from '../components/SearchableSelect';
 import { api } from '../lib/api';
 import { fmtCny, cnyToWords } from '../utils/hdnt';
+import { printHtml } from '../utils/printHtml';
 import { buildSellerOptions } from '../utils/sellerOptions';
 import {
   DNTT_CLASSIFICATIONS, DNTT_EDITABLE, dnttStatusLabel, dnttStatusCls, LEGACY_LABEL, fmtDateTimeVN, HISTORY_ACTION_LABEL,
@@ -165,12 +166,7 @@ const getFullHtml = (innerHTML) => {
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"/>${styleLinks}<style>${PRINT_STYLE}</style></head><body>${innerHTML}</body></html>`;
 };
 
-export const printInto = (w, content) => {
-  w.document.write(getFullHtml(content));
-  w.document.close();
-  w.onload = () => { w.focus(); w.print(); w.close(); };
-  setTimeout(() => { if (!w.closed) { w.focus(); w.print(); w.close(); } }, 800);
-};
+export const printPaper = (content) => printHtml(getFullHtml(content));
 
 // Tờ giấy đề nghị thanh toán (xem trước + in) — dùng chung cho Thanh toán hộ, phiếu HĐNT cũ và phiếu HĐNT mới.
 export const PaymentRequestPaper = ({ docLabel, isFx, requestNo, requestDate, customerId, customerName, sellerName, receiveAccount, bankName,
@@ -524,16 +520,13 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
     if (ok) resetAfterSave();
   };
 
-  // Lưu và In cùng lúc: mở sẵn cửa sổ in ngay khi bấm (phải làm trước khi chờ lưu, nếu không trình duyệt chặn popup),
-  // lưu vào hệ thống; CHỈ in khi lưu thành công (lưu lỗi thì đóng cửa sổ, không có giấy in ra), rồi mới reset về trống.
+  // Lưu và In cùng lúc: lưu vào hệ thống; CHỈ in khi lưu thành công (lưu lỗi thì không in), rồi mới reset về trống.
   const handleSaveAndPrint = async () => {
     if (!customerId) return alert('Vui lòng chọn khách hàng trước khi lưu.');
     if (!requestNoInput.trim()) return alert('Vui lòng nhập Số đề nghị TT trước khi lưu.');
     const content = document.getElementById('dntt-print-zone').innerHTML; // chụp lại nội dung trước khi form bị reset
-    const w = window.open('', '_blank');
-    if (!w) alert('Trình duyệt đang chặn cửa sổ bật lên (popup) nên sẽ chỉ lưu, không in. Cho phép popup cho trang này rồi bấm lại nếu cần in.');
     const ok = await saveToSystemCore();
-    if (w) { if (ok) printInto(w, content); else w.close(); }
+    if (ok) printPaper(content);
     // ĐNTT cũ (Thanh toán hộ): lưu xong về form trống là ĐNTT mới → áp dụng quy trình duyệt
     // Phiếu HĐNT cũ khi đã bật quy trình duyệt: lưu xong về form phiếu mới (App lo), không để form cũ trống mà tạo nhầm phiếu cũ
     if (ok) (isTTH ? startNewTTH() : onOldSaved ? onOldSaved() : resetAfterSave());
@@ -561,9 +554,7 @@ export const PaymentRequestPrint = ({ customerId: initialCustomerId, customer: i
   };
   // In: chỉ in giấy ĐNTT đang hiện trên màn hình, không lưu, không đổi trạng thái
   const handlePrintOnly = () => {
-    const w = window.open('', '_blank');
-    if (!w) return alert('Trình duyệt đang chặn cửa sổ bật lên (popup). Cho phép popup cho trang này rồi bấm lại.');
-    printInto(w, document.getElementById('dntt-print-zone').innerHTML);
+    printPaper(document.getElementById('dntt-print-zone').innerHTML);
   };
 
   // Ảnh thanh toán: tải lên ngay khi chọn (nén trước), chỉ ghi vào ĐNTT khi bấm Lưu.
